@@ -6,3 +6,12 @@ discord.commandPrefix:$
 # Optional Spotify support. Need API key
 spotify.client.id=
 spotify.client.secret=
+
+# MongoDB. With docker compose, the host is the `mongo` service. Keep credentials out of the connection string;
+# the password is read from `mongo.passwordFile` (the compose secret `secrets/mongo_tavern_password`)
+mongo.connectionString=mongodb://mongo:27017/
+mongo.database=tavern
+mongo.username=tavern
+# Optional, defaults to mongo.database (where docker/mongo/init/create-tavern-user.js creates the user)
+# mongo.authDatabase=tavern
+mongo.passwordFile=/run/secrets/mongo_tavern_password

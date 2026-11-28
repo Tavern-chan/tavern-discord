@@ -33,3 +33,5 @@ build
 logs
 
 tavern-discord.properties
+# Compose secrets (see README.md)
+secrets/

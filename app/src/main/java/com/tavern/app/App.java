@@ -1,7 +1,14 @@
 package com.tavern.app;
 
 import com.fasterxml.jackson.dataformat.javaprop.JavaPropsMapper;
+import com.mongodb.ConnectionString;
+import com.mongodb.MongoClientSettings;
+import com.mongodb.MongoCredential;
+import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoClients;
+import com.mongodb.client.MongoDatabase;
 import com.tavern.app.config.TavernConfig;
+import com.tavern.app.config.TavernMongoConfig;
 import com.tavern.audio.GuildLavaPlayer;
 import com.tavern.audio.GuildLavaPlayerFactory;
 import com.tavern.discord.layer.*;
@@ -16,12 +23,17 @@ import com.tavern.domain.model.guild.GuildServiceCache;
 import com.tavern.domain.model.guild.config.GuildConfigRepository;
 import com.tavern.domain.model.repository.GetOptions;
 import com.tavern.repository.mem.GuildConfigMemRepository;
+import com.tavern.utilities.StringUtils;
 import joptsimple.*;
+import org.bson.Document;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 import org.springframework.context.support.GenericApplicationContext;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.LinkedList;
 
@@ -62,9 +74,18 @@ public class App {
         applicationContext.registerBean(TavernMetadata.class, () -> new TavernMetadata(AppConstants.VERSION));
         applicationContext.registerBean(TavernConfig.class, () -> config);
         applicationContext.registerBean(DiceFactory.class, DiceFactory::new);
+
+		logger.info("Initializing MongoDB client");
+		MongoClient mongoClient = createMongoClient(config.getMongo());
+		MongoDatabase mongoDatabase = mongoClient.getDatabase(config.getMongo().getDatabase());
+		mongoDatabase.runCommand(new Document("ping", 1));
+		logger.info("Connected to MongoDB database '{}'", mongoDatabase.getName());
+		// MongoClient is AutoCloseable, so the context closes it on shutdown
+		applicationContext.registerBean(MongoClient.class, () -> mongoClient);
+		applicationContext.registerBean(MongoDatabase.class, () -> mongoDatabase);
 		GuildConfigRepository guildConfigRepository = new GuildConfigMemRepository();
         applicationContext.registerBean(GuildConfigRepository.class, () -> guildConfigRepository);
-		// TODO: EMM Set guild audio cache factory
+
 		GuildLavaPlayerFactory lavaPlayerFactory = new GuildLavaPlayerFactory(discordInterface);
 		GuildService guildService = new GuildService(discordInterface, guildConfigRepository, new GuildServiceCache<>((guildId, _1) -> lavaPlayerFactory.create(guildId)));
 		applicationContext.registerBean(GuildService.class, () -> guildService);
@@ -75,6 +96,7 @@ public class App {
 
         logger.debug("Refreshing and starting application context");
         applicationContext.refresh();
+        applicationContext.registerShutdownHook();
         applicationContext.start();
 
 		logger.info("Initializing Discord API");
@@ -111,6 +133,44 @@ public class App {
 
 		logger.info("Tavern Initialized");
     }
+
+	private static MongoClient createMongoClient(TavernMongoConfig mongoConfig) {
+		if (mongoConfig == null || mongoConfig.getConnectionString() == null || mongoConfig.getConnectionString().isBlank()) {
+			throw new IllegalStateException("Missing required configuration 'mongo.connectionString'");
+		}
+		if (mongoConfig.getDatabase() == null || mongoConfig.getDatabase().isBlank()) {
+			throw new IllegalStateException("Missing required configuration 'mongo.database'");
+		}
+
+		MongoClientSettings.Builder settings = MongoClientSettings.builder()
+			.applyConnectionString(new ConnectionString(mongoConfig.getConnectionString()))
+			.applicationName("tavern");
+		if (!StringUtils.isNullOrBlank(mongoConfig.getUsername())) {
+			// Keep the password out of the connection string; it is read from a separate file (e.g. a compose secret)
+			settings.credential(MongoCredential.createCredential(
+				mongoConfig.getUsername(),
+				mongoConfig.getAuthDatabase(),
+				readMongoPassword(mongoConfig.getPasswordFile())
+			));
+		}
+		return MongoClients.create(settings.build());
+	}
+
+	private static char[] readMongoPassword(String passwordFile) {
+		if (StringUtils.isNullOrBlank(passwordFile)) {
+			throw new IllegalStateException("Missing required configuration 'mongo.passwordFile' (required when 'mongo.username' is set)");
+		}
+		try {
+			// Strip the trailing newline most editors / `echo` add
+			String password = Files.readString(Path.of(passwordFile), StandardCharsets.UTF_8).strip();
+			if (password.isEmpty()) {
+				throw new IllegalStateException(String.format("MongoDB password file '%s' is empty", passwordFile));
+			}
+			return password.toCharArray();
+		} catch (IOException ex) {
+			throw new IllegalStateException(String.format("Failed to read MongoDB password file '%s'", passwordFile), ex);
+		}
+	}
 
 	private static TavernConfig readTavernConfig(OptionSpec<String> configSpec, OptionSet args) throws IOException {
 		logger.debug("Reading configuration file at {}", configSpec.value(args));

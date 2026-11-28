@@ -4,12 +4,14 @@
 
 This is a multi-module Gradle project for a Discord bot. Keep changes in the module that owns the behavior and follow the existing patterns in that module.
 
-- `app`: application entry point and wiring; `com.tavern.app.App` loads configuration and initializes the Discord client.
+Keep this file up to date: when a change affects the project structure, build, dependencies, configuration, or how the bot is run, update the relevant section here as part of the same change.
+
+- `app`: application entry point and wiring; `com.tavern.app.App` loads configuration, creates the MongoDB client, and initializes the Discord client. It also builds the runnable fat jar (`tavern.jar`).
 - `audio`: audio playback integration.
 - `discord`: Discord client integration, listeners, and command handling.
 - `domain`: domain models and services.
 - `platform`: shared dependency platforms and BOMs.
-- `repository`: repository implementations.
+- `repository`: repository implementations. Guild config is currently stored in memory (`repository.mem`); `repository.mongo.TavernMongoClient` is an unused placeholder.
 - `utilities`: shared utilities.
 - `buildSrc`: shared Gradle convention plugin.
 
@@ -35,9 +37,30 @@ Tests are Groovy/Spock specifications under `src/test/groovy`. The shared conven
 - Add or update shared library versions in `gradle/libs.versions.toml`; use the existing version catalog aliases and dependency platforms where appropriate.
 - Keep code and tests consistent with the style and structure of nearby files.
 
+### Dependency locking
+
+The conventions plugin enables `dependencyLocking { lockAllConfigurations() }`, so every module using it has a committed `gradle.lockfile` (`platform` does not use the plugin and has no lockfile; Gradle also writes a root `settings-gradle.lockfile`). After adding, removing, or changing a dependency, regenerate the locks and commit the updated lockfiles:
+
+```bash
+./gradlew resolveAndLockAll --write-locks
+./gradlew resolveAndLockAll --update-locks group:name   # bump a single module
+```
+
+`resolveAndLockAll` fails unless one of those flags is passed. The youtube-source snapshot version is locked exactly, so changing it in the catalog requires rewriting the locks.
+
+### JDave native libraries
+
+JDA voice uses JDave (`TavernDiscordClient` registers `JDaveSessionFactory`). `discord` depends only on `jdave-api`; the per-platform `libdave` natives (`libs.bundles.jdave.natives`: Linux x86-64/aarch64, Windows, macOS) are `runtimeOnly` dependencies of `app` so they end up in `tavern.jar`. All JDave artifacts share the `jDave` catalog version. Native access is enabled via the `Enable-Native-Access` jar manifest attribute (for `java -jar`) and `--enable-native-access=ALL-UNNAMED` in `applicationDefaultJvmArgs` (for `:app:run`).
+
+### MongoDB
+
+The app uses the MongoDB sync driver (`libs.mongodb.driver.sync`, versioned by the MongoDB BOM in `platform`). On startup, `App` creates the client, pings the database (failing fast on bad configuration), and registers `MongoClient` and `MongoDatabase` beans in the Spring context.
+
 ## Configuration and running
 
-Start from `tavern-discord.properties.template` to create the local `tavern-discord.properties` file. It needs a Discord token; Spotify credentials are optional. The local properties file is ignored by Git—do not commit credentials or paste secret values into source, tests, or documentation.
+Start from `tavern-discord.properties.template` to create the local `tavern-discord.properties` file. It needs a Discord token and the MongoDB settings; Spotify credentials are optional. The local properties file is ignored by Git—do not commit credentials or paste secret values into source, tests, or documentation.
+
+MongoDB settings (`TavernMongoConfig`): `mongo.connectionString` and `mongo.database` are required. `mongo.username` with `mongo.passwordFile` supplies credentials; `mongo.authDatabase` is optional and defaults to `mongo.database`. Keep passwords out of the connection string—the password is read from `mongo.passwordFile` (with Compose, `/run/secrets/mongo_tavern_password`). Config `toString()` output must not expose secrets.
 
 Run from the repository root with the Gradle application task:
 
@@ -49,3 +72,8 @@ Run from the repository root with the Gradle application task:
 The app defaults to `tavern-discord.properties` and accepts a custom path via `--config`. The Dockerfile uses Temurin 25 for both its JDK build stage and JRE runtime stage; the Gradle build does not declare a Java toolchain or source-compatibility version.
 
 For container workflows, see `Dockerfile` and `compose.yaml`; the Compose setup mounts the local properties file into the container.
+
+- The runtime image runs as a non-root `app` user. Keep a glibc-based (Ubuntu) Temurin image: the Linux `libdave` needs glibc 2.38+ and libstdc++, so Alpine images won't work. JDave extracts `libdave` to `java.io.tmpdir`, which must stay writable.
+- Compose also runs a `mongo` service (`mongo:8.0`) reachable only from the Compose network as host `mongo`; no port is published, so `./gradlew :app:run` on the host cannot reach it. Data lives in the `mongo-data` volume, and `tavern` waits for its health check.
+- Credentials are Compose secrets read from the Git- and Docker-ignored `secrets/` folder: `mongo_root_username`, `mongo_root_password`, and `mongo_tavern_password` (only the last is given to the `tavern` container). See `README.md` for creating them and their permissions.
+- `docker/mongo/init/create-tavern-user.js` creates the least-privileged `tavern` user (`readWrite` on the `tavern` database) only when the `mongo-data` volume is first initialized. The bot must never connect as root.

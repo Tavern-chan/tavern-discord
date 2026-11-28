@@ -4,6 +4,12 @@ services:
     image: tavern:latest
     volumes:
       - ./tavern-discord.properties:/app/tavern-discord.properties:ro
+    # Mounted at /run/secrets/mongo_tavern_password, referenced by `mongo.passwordFile`
+    secrets:
+      - mongo_tavern_password
+    depends_on:
+      mongo:
+        condition: service_healthy
     develop:
       watch:
         - action: rebuild
@@ -12,3 +18,43 @@ services:
             - "**/build/"
             - .gradle/
             - logs/
+            - secrets/
+
+  # Only reachable from other services on the compose network (as host `mongo`); no host port is published
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    environment:
+      # Read from files instead of plain env vars, so they don't show up in `docker inspect`
+      MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo_root_username
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo_root_password
+      # Used by docker/mongo/init/create-tavern-user.js. Must match `mongo.username` / `mongo.database`
+      TAVERN_MONGO_USERNAME: tavern
+      TAVERN_MONGO_DATABASE: tavern
+      TAVERN_MONGO_PASSWORD_FILE: /run/secrets/mongo_tavern_password
+    secrets:
+      - mongo_root_username
+      - mongo_root_password
+      - mongo_tavern_password
+    volumes:
+      - mongo-data:/data/db
+      # Init scripts only run when `mongo-data` is empty (first start)
+      - ./docker/mongo/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+# Git-ignored files, see README.md
+secrets:
+  mongo_root_username:
+    file: ./secrets/mongo_root_username
+  mongo_root_password:
+    file: ./secrets/mongo_root_password
+  mongo_tavern_password:
+    file: ./secrets/mongo_tavern_password
+
+volumes:
+  mongo-data:

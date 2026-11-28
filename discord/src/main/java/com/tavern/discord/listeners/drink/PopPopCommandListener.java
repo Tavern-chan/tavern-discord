@@ -12,7 +12,7 @@ public class PopPopCommandListener implements SlashCommandListener {
 
     @SlashCommandHandler(command = "poppop")
     public String handle() {
-        return "@193474871190093825 #1195481255756701838 Pop pop!";
+        return " Pop pop!";
     }
 
 }

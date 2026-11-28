@@ -21,6 +21,7 @@ dependencies {
     implementation libs.bundles.core
     implementation libs.bundles.jackson
     implementation libs.joptSimple
+    implementation libs.mongodb.driver.sync
 
     runtimeOnly libs.bundles.log4j
     // libdave natives required by jdave-api (used in :discord)
