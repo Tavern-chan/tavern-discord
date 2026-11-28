@@ -52,6 +52,14 @@ The conventions plugin enables `dependencyLocking { lockAllConfigurations() }`, 
 
 JDA voice uses JDave (`TavernDiscordClient` registers `JDaveSessionFactory`). `discord` depends only on `jdave-api`; the per-platform `libdave` natives (`libs.bundles.jdave.natives`: Linux x86-64/aarch64, Windows, macOS) are `runtimeOnly` dependencies of `app` so they end up in `tavern.jar`. All JDave artifacts share the `jDave` catalog version. Native access is enabled via the `Enable-Native-Access` jar manifest attribute (for `java -jar`) and `--enable-native-access=ALL-UNNAMED` in `applicationDefaultJvmArgs` (for `:app:run`).
 
+### Discord commands
+
+Commands are `SlashCommandListener`s registered in `App`; `SlashCommandListenerAdapter` routes both slash commands and message commands to their `@SlashCommandHandler` methods. A command class (`@SlashCommand` + `@SlashCommandCreator` constructor with `@SlashCommandOption` parameters) can declare message aliases via `@SlashCommand(aliases = @MessageCommand(alias = "p", format = "p {song}"))`, so `<prefix>p <url>` runs the same handler as the slash (sub)command. The prefix is `discord.commandPrefix` (defaults to `$`).
+
+- Formats (`MessageCommandFormat`) must start with the alias; `{option}` placeholders match any text, whitespace matches one or more spaces, and the rest matches literally (case-insensitive). Placeholders must name constructor options of a text-convertible type (`MessageOptionConverter`: strings, numbers, booleans), and required/primitive options must appear in the format; violations fail at startup in `TavernSlashCommandCache`.
+- Handlers must reply through `@Context CommandContext` (`reply`, `replyEphemeral`, `deferReply`), not `SlashCommandInteractionEvent`, so they work for both sources. Message commands can't be ephemeral and reply normally; `deferReply` shows typing.
+- Messages from bots/webhooks and unknown aliases are ignored silently; a known alias that doesn't match its format gets a usage reply. Requires the privileged Message Content intent.
+
 ### MongoDB
 
 The app uses the MongoDB sync driver (`libs.mongodb.driver.sync`, versioned by the MongoDB BOM in `platform`). On startup, `App` creates the client, pings the database (failing fast on bad configuration), and registers `MongoClient` and `MongoDatabase` beans in the Spring context.

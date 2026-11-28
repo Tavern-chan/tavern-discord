@@ -1,15 +1,19 @@
 package com.tavern.discord.layer;
 
 import com.tavern.discord.layer.command.CommandId;
+import com.tavern.discord.layer.command.message.MessageCommandAlias;
+import com.tavern.discord.layer.command.message.MessageCommandFormat;
+import com.tavern.discord.layer.command.message.MessageOptionConverter;
 import com.tavern.discord.layer.command.slash.*;
+import com.tavern.discord.layer.command.slash.annotations.*;
 import jakarta.annotation.Nullable;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.interactions.commands.Command;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 
-import java.util.Collection;
-import java.util.Map;
+import java.lang.reflect.Parameter;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -17,9 +21,11 @@ final class TavernSlashCommandCache {
     private static final XLogger logger = XLoggerFactory.getXLogger(TavernSlashCommandCache.class);
     
     private final Map<String, CachedCommandHandler> nameToSlashCommand;
+    // Lower-case alias -> message commands, in declaration order
+    private final Map<String, List<MessageCommandAlias>> aliasToMessageCommands;
     private final TavernSlashCommandFactory factory;
 
-    TavernSlashCommandCache(TavernSlashCommandFactory factory, Collection<Class<? extends SlashCommandListener>> slashCommandListeners) {
+    TavernSlashCommandCache(TavernSlashCommandFactory factory, Collection<Class<? extends SlashCommandListener>> slashCommandListeners, MessageOptionConverter messageOptionConverter) {
         this.factory = factory;
         this.nameToSlashCommand = slashCommandListeners.stream()
             .map(command -> {
@@ -38,6 +44,66 @@ final class TavernSlashCommandCache {
                 command -> command.command.getSlashCommand().getName(),
                 Function.identity()
         ));
+        this.aliasToMessageCommands = createMessageCommands(nameToSlashCommand.values(), messageOptionConverter);
+    }
+
+    private static Map<String, List<MessageCommandAlias>> createMessageCommands(Collection<CachedCommandHandler> commands, MessageOptionConverter messageOptionConverter) {
+        Map<String, List<MessageCommandAlias>> aliasToMessageCommands = new HashMap<>();
+        for (CachedCommandHandler handler: commands) {
+            handler.command.getCommandClasses().forEach((commandId, commandClass) -> {
+                SlashCommand slashCommand = commandClass.getAnnotation(SlashCommand.class);
+                if (null == slashCommand) {
+                    return;
+                }
+                for (MessageCommand messageCommand: slashCommand.aliases()) {
+                    MessageCommandAlias alias;
+                    try {
+                        alias = new MessageCommandAlias(commandId, commandClass, MessageCommandFormat.of(messageCommand));
+                        validateOptions(alias, messageOptionConverter);
+                    } catch (RuntimeException ex) {
+                        throw new IllegalArgumentException(String.format("Invalid message command '%s' for command '%s'", messageCommand.alias(), commandId), ex);
+                    }
+                    aliasToMessageCommands.computeIfAbsent(messageCommand.alias().toLowerCase(Locale.ROOT), __ -> new ArrayList<>())
+                        .add(alias);
+                    logger.debug("Registered message command '{}' for command '{}'", alias.format(), commandId);
+                }
+            });
+        }
+        return aliasToMessageCommands;
+    }
+
+    private static void validateOptions(MessageCommandAlias alias, MessageOptionConverter messageOptionConverter) {
+        Map<String, Parameter> options = new HashMap<>();
+        Arrays.stream(alias.commandClass().getConstructors())
+            .filter(constructor -> null != constructor.getAnnotation(SlashCommandCreator.class))
+            .findFirst()
+            .ifPresent(constructor -> {
+                for (Parameter parameter: constructor.getParameters()) {
+                    SlashCommandOption option = parameter.getAnnotation(SlashCommandOption.class);
+                    if (null != option) {
+                        options.put(option.name(), parameter);
+                    }
+                }
+            });
+
+        List<String> placeholders = alias.format().getPlaceholders();
+        for (String placeholder: placeholders) {
+            Parameter parameter = options.get(placeholder);
+            if (null == parameter) {
+                throw new IllegalArgumentException(String.format("Placeholder '{%s}' doesn't match any option. Must be one of %s", placeholder, options.keySet()));
+            }
+            if (!messageOptionConverter.supports(parameter.getType())) {
+                throw new IllegalArgumentException(String.format("Option '%s' of type '%s' can't be used in message commands", placeholder, parameter.getType().getSimpleName()));
+            }
+        }
+        options.forEach((name, parameter) -> {
+            if (parameter.getAnnotation(SlashCommandOption.class).required() && !placeholders.contains(name)) {
+                throw new IllegalArgumentException(String.format("Required option '%s' is missing from format '%s'", name, alias.format()));
+            }
+            if (parameter.getType().isPrimitive() && !placeholders.contains(name)) {
+                throw new IllegalArgumentException(String.format("Primitive option '%s' is missing from format '%s'", name, alias.format()));
+            }
+        });
     }
 
     @Nullable
@@ -46,6 +112,14 @@ final class TavernSlashCommandCache {
             return null;
         }
         return nameToSlashCommand.get(name).command;
+    }
+
+    /**
+     * @param alias Message command alias (case-insensitive)
+     * @return Message commands with this alias in declaration order, or an empty list
+     */
+    public List<MessageCommandAlias> getMessageCommands(String alias) {
+        return aliasToMessageCommands.getOrDefault(alias.toLowerCase(Locale.ROOT), List.of());
     }
 
     @Nullable

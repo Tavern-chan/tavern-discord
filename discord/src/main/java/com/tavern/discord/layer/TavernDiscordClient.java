@@ -2,11 +2,13 @@ package com.tavern.discord.layer;
 
 import club.minnced.discord.jdave.interop.JDaveSessionFactory;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
+import com.tavern.discord.layer.command.message.MessageOptionConverter;
 import com.tavern.discord.layer.command.slash.SlashCommandListener;
 import com.tavern.discord.layer.command.slash.TavernSlashCommandFactory;
 import com.tavern.domain.model.discord.DiscordInterface;
 import com.tavern.domain.model.guild.GuildId;
 import com.tavern.domain.model.guild.config.GuildConfigRepository;
+import com.tavern.utilities.StringUtils;
 import com.tavern.utilities.convert.*;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
@@ -87,7 +89,8 @@ public final class TavernDiscordClient implements AutoCloseable {
         }
         this.typeConverter = typeConverter;
 
-        this.slashCommandCache = new TavernSlashCommandCache(new TavernSlashCommandFactory(), builder.slashCommandListeners);
+        MessageOptionConverter messageOptionConverter = new MessageOptionConverter(typeConverter);
+        this.slashCommandCache = new TavernSlashCommandCache(new TavernSlashCommandFactory(), builder.slashCommandListeners, messageOptionConverter);
 
         jda = JDABuilder
             .create(builder.token, Arrays.asList(
@@ -105,7 +108,7 @@ public final class TavernDiscordClient implements AutoCloseable {
                  new JDaveSessionFactory()
             ))
             .disableCache(CacheFlag.EMOJI, CacheFlag.STICKER)
-            .addEventListeners(new SlashCommandListenerAdapter(injectables, typeConverter, slashCommandCache))
+            .addEventListeners(new SlashCommandListenerAdapter(defaultCommandPrefix, injectables, typeConverter, messageOptionConverter, slashCommandCache))
             .build();
         this.discordInterface.jda(jda);
 
@@ -150,10 +153,12 @@ public final class TavernDiscordClient implements AutoCloseable {
     }
 
     public static class Builder {
+        private static final String DEFAULT_COMMAND_PREFIX = "$";
+
         private final DiscordInterfaceImpl discordInterface;
         private final String token;
         private final List<Class<? extends SlashCommandListener>> slashCommandListeners = new ArrayList<>();
-        private String defaultCommandPrefix = "$";
+        private String defaultCommandPrefix = DEFAULT_COMMAND_PREFIX;
         private Injectables injectables = null;
         private TypeConverterRegistry typeConverter = null;
 
@@ -162,8 +167,11 @@ public final class TavernDiscordClient implements AutoCloseable {
             this.token = token;
         }
 
+        /**
+         * Prefix of message commands, e.g. {@code $play ...}. Defaults to {@value DEFAULT_COMMAND_PREFIX} when null or blank
+         */
         public Builder commandPrefix(String prefix) {
-            this.defaultCommandPrefix = prefix;
+            this.defaultCommandPrefix = StringUtils.isNullOrBlank(prefix) ? DEFAULT_COMMAND_PREFIX : prefix.strip();
             return this;
         }
 

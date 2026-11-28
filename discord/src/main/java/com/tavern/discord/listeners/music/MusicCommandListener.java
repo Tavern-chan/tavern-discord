@@ -1,6 +1,7 @@
 package com.tavern.discord.listeners.music;
 
 import com.tavern.discord.layer.annotations.*;
+import com.tavern.discord.layer.command.CommandContext;
 import com.tavern.discord.layer.command.slash.*;
 import com.tavern.discord.layer.command.slash.annotations.SlashCommandHandler;
 import com.tavern.domain.model.audio.GuildAudioPlayer;
@@ -12,7 +13,6 @@ import com.tavern.domain.model.guild.GuildService;
 import net.dv8tion.jda.api.entities.GuildVoiceState;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.middleman.AudioChannel;
-import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
@@ -36,7 +36,7 @@ public class MusicCommandListener implements SlashCommandListener {
     private GuildService guildService;
 
     @Context
-    private SlashCommandInteractionEvent event;
+    private CommandContext context;
 
     @Context
     private GuildId guildId;
@@ -158,18 +158,18 @@ public class MusicCommandListener implements SlashCommandListener {
     }
 
     private void play(String query, boolean now) {
-        Optional<AudioChannel> channel = Optional.ofNullable(event.getMember())
+        Optional<AudioChannel> channel = Optional.ofNullable(context.getMember())
             .map(Member::getVoiceState)
             .map(GuildVoiceState::getChannel);
         if (channel.isEmpty()) {
-            event.reply("Join a voice channel first").setEphemeral(true).queue();
+            context.replyEphemeral("Join a voice channel first");
             return;
         }
 
         // Loading songs can take longer than discord's 3 second reply deadline
-        event.deferReply().queue();
+        context.deferReply();
         try {
-            GuildAudioPlayer player = guildService.getOrCreateAudioPlayer(guildId, new UserId(event.getUser().getId()));
+            GuildAudioPlayer player = guildService.getOrCreateAudioPlayer(guildId, new UserId(context.getUser().getId()));
             player.join(new VoiceChannelId(channel.get().getId()));
 
             List<SongMetadata> songs = now ? player.playNow(toSong(query)) : player.play(toSong(query));
@@ -177,13 +177,13 @@ public class MusicCommandListener implements SlashCommandListener {
             String message = 1 == songs.size()
                 ? "Added %s to %s".formatted(format(songs.getFirst()), position)
                 : "Added %d songs to %s".formatted(songs.size(), position);
-            event.getHook().editOriginal(message).queue();
+            context.reply(message);
         } catch (SongLoadException | IllegalStateException ex) {
             logger.debug("Failed to play '{}'", query, ex);
-            event.getHook().editOriginal(ex.getMessage()).queue();
+            context.reply(ex.getMessage());
         } catch (RuntimeException ex) {
             logger.error("Failed to play '{}'", query, ex);
-            event.getHook().editOriginal("Failed to play '%s'".formatted(query)).queue();
+            context.reply("Failed to play '%s'".formatted(query));
         }
     }
 

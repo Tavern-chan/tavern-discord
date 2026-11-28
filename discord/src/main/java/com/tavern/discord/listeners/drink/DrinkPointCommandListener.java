@@ -2,9 +2,9 @@ package com.tavern.discord.listeners.drink;
 
 import com.tavern.discord.layer.annotations.Context;
 import com.tavern.discord.layer.annotations.Inject;
+import com.tavern.discord.layer.command.CommandContext;
 import com.tavern.discord.layer.command.slash.*;
 import com.tavern.discord.layer.command.slash.annotations.SlashCommandHandler;
-import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -15,7 +15,7 @@ public class DrinkPointCommandListener implements SlashCommandListener {
     private DrinkPointCache cache;
 
     @Context
-    private SlashCommandInteractionEvent event;
+    private CommandContext context;
 
     @Override
     public TavernSlashCommand getCommand(TavernSlashCommandFactory factory) {
@@ -27,13 +27,13 @@ public class DrinkPointCommandListener implements SlashCommandListener {
 
     @SlashCommandHandler()
     public void handle(AddDrinkPointCommand command) {
-        String userId = event.getUser().getId();
+        String userId = context.getUser().getId();
         cache.add(userId, command.getCount());
 
-        event.reply("Added %d points. You are now at %d points.".formatted(
+        context.reply("Added %d points. You are now at %d points.".formatted(
             command.getCount(),
             cache.get(userId)
-        )).queue();
+        ));
     }
 
     @SlashCommandHandler
@@ -41,12 +41,12 @@ public class DrinkPointCommandListener implements SlashCommandListener {
         StringBuilder sb = new StringBuilder()
             .append("Drink points:\n");
         cache.getPoints().forEach((userId, points) ->
-            sb.append(event.getJDA().getUserById(userId).getName())
+            sb.append(context.getJDA().getUserById(userId).getName())
                 .append(": ")
                 .append(points)
                 .append("\n")
         );
 
-        event.reply(sb.toString()).queue();
+        context.reply(sb.toString());
     }
 }

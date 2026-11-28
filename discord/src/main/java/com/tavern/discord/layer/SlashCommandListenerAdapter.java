@@ -1,8 +1,12 @@
 package com.tavern.discord.layer;
 
 import com.tavern.discord.layer.annotations.*;
+import com.tavern.discord.layer.command.CommandContext;
 import com.tavern.discord.layer.command.CommandId;
-import com.tavern.discord.layer.command.slash.*;
+import com.tavern.discord.layer.command.message.MessageCommandAlias;
+import com.tavern.discord.layer.command.message.MessageOptionConverter;
+import com.tavern.discord.layer.command.slash.SlashCommandListener;
+import com.tavern.discord.layer.command.slash.TavernSlashCommand;
 import com.tavern.discord.layer.command.slash.annotations.*;
 import com.tavern.domain.model.discord.UserId;
 import com.tavern.domain.model.guild.GuildId;
@@ -10,35 +14,51 @@ import com.tavern.utilities.StringUtils;
 import com.tavern.utilities.convert.*;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
+import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import net.dv8tion.jda.api.utils.FileUpload;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import net.dv8tion.jda.api.utils.messages.MessageEditData;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 
 import java.lang.reflect.*;
 import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
+/**
+ * Routes slash commands, and messages starting with the command prefix (message commands), to their listeners
+ */
 class SlashCommandListenerAdapter extends ListenerAdapter {
     private static final XLogger logger = XLoggerFactory.getXLogger(SlashCommandListenerAdapter.class);
-    private static final Logger log = LoggerFactory.getLogger(SlashCommandListenerAdapter.class);
+    private static final String GUILD_ONLY = "Tavern only accepts commands from a guild";
 
+    private final String prefix;
     private final Injectables injectables;
     private final TypeConverterRegistry optionTypeConverter;
+    private final MessageOptionConverter messageOptionConverter;
     private final TavernSlashCommandCache commandCache;
     private final TypeConverterRegistry returnTypeConverter;
 
-    public SlashCommandListenerAdapter(Injectables injectables, TypeConverterRegistry optionTypeConverter, TavernSlashCommandCache commandCache) {
+    public SlashCommandListenerAdapter(
+        String prefix,
+        Injectables injectables,
+        TypeConverterRegistry optionTypeConverter,
+        MessageOptionConverter messageOptionConverter,
+        TavernSlashCommandCache commandCache
+    ) {
+        this.prefix = prefix;
         this.injectables = injectables;
         this.optionTypeConverter = optionTypeConverter;
+        this.messageOptionConverter = messageOptionConverter;
         this.commandCache = commandCache;
 
         this.returnTypeConverter = TypeConverterRegistries.ofConvertersBuilder()
@@ -55,7 +75,7 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         if (null == event.getGuild()) {
             // Ignore attempted non-guild interactions
             logger.trace("Ignoring non-guild slash command interaction: {}", event);
-            event.reply("Tavern only accepts commands from a guild")
+            event.reply(GUILD_ONLY)
                 .setEphemeral(true)
                 .queue();
             return;
@@ -80,17 +100,116 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
             return;
         }
 
+        execute(
+            commandId,
+            command,
+            new SlashCommandContext(event),
+            context -> context.add(SlashCommandInteractionEvent.class, () -> event),
+            (option, parameter) -> event.getOption(option.name(), optionTypeConverter.get(OptionMapping.class, parameter.getType()).function())
+        );
+    }
+
+    @Override
+    public void onMessageReceived(MessageReceivedEvent event) {
+        if (event.getAuthor().isBot() || event.isWebhookMessage()) {
+            return;
+        }
+
+        String content = event.getMessage().getContentRaw();
+        if (!content.startsWith(prefix)) {
+            return;
+        }
+        String body = content.substring(prefix.length()).strip();
+        if (body.isEmpty()) {
+            return;
+        }
+
+        String alias = body.split("\\s+", 2)[0];
+        List<MessageCommandAlias> messageCommands = commandCache.getMessageCommands(alias);
+        if (messageCommands.isEmpty()) {
+            // Could be meant for another bot sharing the prefix, so don't reply
+            logger.trace("Ignoring unknown message command: {}", alias);
+            return;
+        }
+
+        CommandContext commandContext = new MessageCommandContext(event);
+        if (!event.isFromGuild()) {
+            logger.trace("Ignoring non-guild message command: {}", alias);
+            commandContext.reply(GUILD_ONLY);
+            return;
+        }
+
+        for (MessageCommandAlias messageCommand: messageCommands) {
+            Optional<Map<String, String>> values = messageCommand.format().match(body);
+            if (values.isEmpty()) {
+                continue;
+            }
+
+            Map<String, Object> options;
+            try {
+                options = convertMessageOptions(messageCommand, values.get());
+            } catch (IllegalArgumentException ex) {
+                logger.trace("Invalid message command options: {}", body, ex);
+                commandContext.reply(ex.getMessage() + "\n" + usage(messageCommands));
+                return;
+            }
+
+            TavernSlashCommand command = commandCache.getCommand(messageCommand.commandId().command());
+            if (null == command) {
+                throw new IllegalStateException("No command for message command " + messageCommand.commandId());
+            }
+            execute(
+                messageCommand.commandId(),
+                command,
+                commandContext,
+                context -> context.add(MessageReceivedEvent.class, () -> event),
+                (option, parameter) -> options.get(option.name())
+            );
+            return;
+        }
+
+        logger.trace("Message command '{}' doesn't match any format", body);
+        commandContext.reply(usage(messageCommands));
+    }
+
+    private Map<String, Object> convertMessageOptions(MessageCommandAlias messageCommand, Map<String, String> values) {
+        Map<String, Object> options = new HashMap<>();
+        Constructor<?> constructor = getCommandCreator(messageCommand.commandClass());
+        for (Parameter parameter: constructor.getParameters()) {
+            SlashCommandOption option = parameter.getAnnotation(SlashCommandOption.class);
+            if (null != option && values.containsKey(option.name())) {
+                options.put(option.name(), messageOptionConverter.convert(values.get(option.name()), parameter.getType()));
+            }
+        }
+        return options;
+    }
+
+    private String usage(List<MessageCommandAlias> messageCommands) {
+        return messageCommands.stream()
+            .map(messageCommand -> "`" + prefix + messageCommand.format().getFormat() + "`")
+            .collect(Collectors.joining("\n", "Usage:\n", ""));
+    }
+
+    /**
+     * @param configureContext Add source specific contextuals (the original event)
+     * @param optionResolver Resolves the value of a command class constructor parameter
+     */
+    private void execute(
+        CommandId commandId,
+        TavernSlashCommand command,
+        CommandContext commandContext,
+        Consumer<Injectables.Builder> configureContext,
+        BiFunction<SlashCommandOption, Parameter, Object> optionResolver
+    ) {
         // Locate listener method
         SlashCommandListener listener = commandCache.createListener(commandId);
         if (null == listener) {
             logger.trace("No listener for command: {}", commandId);
-            event.reply(String.format("Unknown command '%s'", commandId))
-                .setEphemeral(true)
-                .queue();
+            commandContext.replyEphemeral(String.format("Unknown command '%s'", commandId));
             return;
         }
 
-        Injectables contextuals = createContext(event);
+        Injectables contextuals = createContext(commandContext, configureContext);
 
         // Inject into class fields
         for (Field field: listener.getClass().getDeclaredFields()) {
@@ -117,7 +236,7 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         }
 
         final Class<?> commandClass = command.getCommandClass(commandId);
-        final Object commandInstance = null != commandClass ? createCommandInstance(event, commandClass) : null;
+        final Object commandInstance = null != commandClass ? createCommandInstance(commandClass, optionResolver) : null;
 
         // First look for command specifiers, then matching command class
         Method commandMethod = Arrays.stream(listener.getClass().getMethods())
@@ -168,7 +287,7 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
                 if (null != converter) {
                     MessageCreateData replyData = unsafeConvert(converter, ret);
                     if (null != replyData) {
-                        event.reply(replyData).queue();
+                        commandContext.reply(replyData);
                     }
                 }
             }
@@ -179,9 +298,9 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
             for (ErrorResponse errorResponse: commandHandler.errorResponses()) {
                 if (errorResponse.value().isAssignableFrom(cause.getClass())) {
                     if (StringUtils.isNullOrBlank(errorResponse.message())) {
-                        event.reply(cause.getMessage()).setEphemeral(true).queue();
+                        commandContext.replyEphemeral(cause.getMessage());
                     } else {
-                        event.reply(errorResponse.message()).setEphemeral(true).queue();
+                        commandContext.replyEphemeral(errorResponse.message());
                     }
                     return;
                 }
@@ -195,28 +314,36 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         return converter.convert((F) value);
     }
 
-    private Injectables createContext(SlashCommandInteractionEvent event) {
+    private Injectables createContext(CommandContext commandContext, Consumer<Injectables.Builder> configure) {
         Injectables.Builder context = Injectables.builder()
-            .add(JDA.class, event::getJDA)
-            .add(SlashCommandInteractionEvent.class, () -> event)
-            .add(MessageChannel.class, event::getChannel)
-            .add(UserId.class, () -> new UserId(event.getUser().getId()));
+            .add(CommandContext.class, () -> commandContext)
+            .add(JDA.class, commandContext::getJDA)
+            .add(MessageChannel.class, commandContext::getChannel)
+            .add(UserId.class, () -> new UserId(commandContext.getUser().getId()));
 
-        if (event.getGuild() != null) {
-            final String guildId = event.getGuild().getId();
-            context.add(Guild.class, event::getGuild)
+        if (commandContext.getMember() != null) {
+            context.add(Member.class, commandContext::getMember);
+        }
+        if (commandContext.getGuild() != null) {
+            final String guildId = commandContext.getGuild().getId();
+            context.add(Guild.class, commandContext::getGuild)
                 .add(GuildId.class, () -> new GuildId(guildId));
         }
+        configure.accept(context);
 
         return context.build();
     }
 
     @SuppressWarnings("unchecked")
-    private <T> T createCommandInstance(SlashCommandInteractionEvent event, Class<T> commandClass) {
-        // Locate command class constructor
-        Constructor<T> commandConstructor = (Constructor<T>) Arrays.stream(commandClass.getConstructors())
+    private <T> Constructor<T> getCommandCreator(Class<T> commandClass) {
+        return (Constructor<T>) Arrays.stream(commandClass.getConstructors())
             .filter(constructor -> null != constructor.getAnnotation(SlashCommandCreator.class))
             .findFirst().orElseThrow(() -> new IllegalArgumentException(String.format("Command type '%s' has no constructor annotated with @SlashCommandCreator", commandClass.getSimpleName())));
+    }
+
+    private <T> T createCommandInstance(Class<T> commandClass, BiFunction<SlashCommandOption, Parameter, Object> optionResolver) {
+        // Locate command class constructor
+        Constructor<T> commandConstructor = getCommandCreator(commandClass);
         Object[] parameters = Arrays.stream(commandConstructor.getParameters())
             .map(parameter -> {
                 SlashCommandOption option = parameter.getAnnotation(SlashCommandOption.class);
@@ -224,7 +351,7 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
                     logger.debug("Unknown mapping for command creator parameter type '{}'", parameter.getType().getSimpleName());
                     return null;
                 }
-                return event.getOption(option.name(), optionTypeConverter.get(OptionMapping.class, parameter.getType()).function());
+                return optionResolver.apply(option, parameter);
             }).toArray();
 
         try {
@@ -233,5 +360,4 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
             throw new IllegalArgumentException(String.format("Unable to construct instances of command '%s'", commandClass.getSimpleName()), ex);
         }
     }
-
 }

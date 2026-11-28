@@ -1,10 +1,10 @@
 package com.tavern.discord.listeners.dice;
 
 import com.tavern.discord.layer.annotations.*;
+import com.tavern.discord.layer.command.CommandContext;
 import com.tavern.discord.layer.command.slash.*;
 import com.tavern.discord.layer.command.slash.annotations.SlashCommandHandler;
 import com.tavern.discord.listeners.dice.roll.*;
-import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
@@ -24,7 +24,7 @@ public class RollSlashCommandListener implements SlashCommandListener {
     private DiceFactory diceFactory;
 
     @Context
-    private SlashCommandInteractionEvent event;
+    private CommandContext context;
 
     @Override
     public TavernSlashCommand getCommand(TavernSlashCommandFactory factory) {
@@ -41,7 +41,7 @@ public class RollSlashCommandListener implements SlashCommandListener {
         DiceExpression expression = diceFactory.dice(command.getCount(), command.getSides());
         DiceExpression rolled = expression.roll(RANDOM);
         int total = rolled.evaluate(RANDOM);
-        event.reply(createMessage(expression, rolled, total)).setEphemeral(command.isHidden()).queue();
+        context.reply(createMessage(expression, rolled, total), command.isHidden());
     }
 
     @SlashCommandHandler(errorResponses = {
@@ -51,9 +51,7 @@ public class RollSlashCommandListener implements SlashCommandListener {
         DiceExpression expression = diceFactory.parseExpression(command.getExpression());
         DiceExpression rolled = expression.roll(RANDOM);
         int total = rolled.evaluate(RANDOM);
-        event.reply(createMessage(expression, rolled, total))
-            .setEphemeral(command.isHidden())
-            .queue();
+        context.reply(createMessage(expression, rolled, total), command.isHidden());
     }
 
     private MessageCreateData createMessage(DiceExpression expression, DiceExpression rolled, int total) {

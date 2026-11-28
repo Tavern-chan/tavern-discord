@@ -86,6 +86,17 @@ public final class StructuredTavernSlashCommand implements TavernSlashCommand {
         return commandToDataClass.containsKey(commandId);
     }
 
+    @Override
+    public Map<CommandId, Class<?>> getCommandClasses() {
+        Map<CommandId, Class<?>> commandClasses = new LinkedHashMap<>();
+        commandToDataClass.forEach((commandId, commandClass) -> {
+            if (null != commandClass) {
+                commandClasses.put(commandId, commandClass);
+            }
+        });
+        return Collections.unmodifiableMap(commandClasses);
+    }
+
     /**
      * Unmodifiable map of subcommands
      * @return sub commands

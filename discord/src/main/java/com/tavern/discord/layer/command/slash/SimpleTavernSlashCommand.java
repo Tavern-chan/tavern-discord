@@ -4,6 +4,7 @@ import com.tavern.discord.layer.command.CommandId;
 import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData;
 import jakarta.annotation.Nullable;
 
+import java.util.Map;
 import java.util.Objects;
 
 public final class SimpleTavernSlashCommand implements TavernSlashCommand {
@@ -59,6 +60,11 @@ public final class SimpleTavernSlashCommand implements TavernSlashCommand {
     @Override
     public boolean isValid(CommandId commandId) {
         return getCommandId().equals(commandId);
+    }
+
+    @Override
+    public Map<CommandId, Class<?>> getCommandClasses() {
+        return null == commandClass ? Map.of() : Map.of(getCommandId(), commandClass);
     }
 
     public CommandId getCommandId() {
