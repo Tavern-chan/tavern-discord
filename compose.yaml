@@ -1,0 +1,14 @@
+services:
+  tavern:
+    build: .
+    image: tavern:latest
+    volumes:
+      - ./tavern-discord.properties:/app/tavern-discord.properties:ro
+    develop:
+      watch:
+        - action: rebuild
+          path: .
+          ignore:
+            - "**/build/"
+            - .gradle/
+            - logs/

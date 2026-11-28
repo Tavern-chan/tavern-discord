@@ -8,7 +8,6 @@ plugins {
 
 def appName = 'tavern'
 def mainClassName = 'com.tavern.app.App'
-version = '1.0.0'
 description = 'Tavern discord integration'
 
 dependencies {
@@ -31,7 +30,7 @@ application {
     mainClass = mainClassName
 
     // Enable log4j2 colored logging
-    applicationDefaultJvmArgs = [ '-Dlog4j.skipJansi=false', "-Dtavern.version=$version" ]
+    applicationDefaultJvmArgs = [ '-Dlog4j.skipJansi=false' ]
 }
 
 tasks.named("run") {

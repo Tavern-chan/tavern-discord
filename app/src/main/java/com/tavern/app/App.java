@@ -42,7 +42,7 @@ public class App {
 			}
 		}
 
-		logger.info("Initializing Tavern v{}", System.getProperty("tavern.version"));
+		logger.info("Initializing Tavern v{}", AppConstants.VERSION);
         logger.debug("Running with arguments: {}", Arrays.toString(pArgs));
 
 		TavernConfig config;
@@ -56,7 +56,7 @@ public class App {
         logger.info("Initializing application context");
 		DiscordInterfaceImpl discordInterface = new DiscordInterfaceImpl();
         GenericApplicationContext applicationContext = new GenericApplicationContext();
-        applicationContext.registerBean(TavernMetadata.class, () -> new TavernMetadata(System.getProperty("tavern.version")));
+        applicationContext.registerBean(TavernMetadata.class, () -> new TavernMetadata(AppConstants.VERSION));
         applicationContext.registerBean(TavernConfig.class, () -> config);
         applicationContext.registerBean(DiceFactory.class, DiceFactory::new);
 		GuildConfigRepository guildConfigRepository = new GuildConfigMemRepository();
