@@ -4,6 +4,7 @@ import com.tavern.discord.layer.annotations.*;
 import com.tavern.discord.layer.command.CommandId;
 import com.tavern.discord.layer.command.slash.*;
 import com.tavern.discord.layer.command.slash.annotations.*;
+import com.tavern.domain.model.discord.UserId;
 import com.tavern.domain.model.guild.GuildId;
 import com.tavern.utilities.StringUtils;
 import com.tavern.utilities.convert.*;
@@ -17,6 +18,8 @@ import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import net.dv8tion.jda.api.utils.FileUpload;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import net.dv8tion.jda.api.utils.messages.MessageEditData;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 
@@ -26,6 +29,7 @@ import java.util.function.Function;
 
 class SlashCommandListenerAdapter extends ListenerAdapter {
     private static final XLogger logger = XLoggerFactory.getXLogger(SlashCommandListenerAdapter.class);
+    private static final Logger log = LoggerFactory.getLogger(SlashCommandListenerAdapter.class);
 
     private final Injectables injectables;
     private final TypeConverterRegistry optionTypeConverter;
@@ -195,11 +199,13 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         Injectables.Builder context = Injectables.builder()
             .add(JDA.class, event::getJDA)
             .add(SlashCommandInteractionEvent.class, () -> event)
-            .add(MessageChannel.class, event::getChannel);
+            .add(MessageChannel.class, event::getChannel)
+            .add(UserId.class, () -> new UserId(event.getUser().getId()));
 
         if (event.getGuild() != null) {
+            final String guildId = event.getGuild().getId();
             context.add(Guild.class, event::getGuild)
-                .add(GuildId.class, () -> new GuildId(event.getGuild().getId()));
+                .add(GuildId.class, () -> new GuildId(guildId));
         }
 
         return context.build();

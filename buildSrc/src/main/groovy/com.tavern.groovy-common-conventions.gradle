@@ -15,8 +15,34 @@ repositories {
         name =  "lavalinkDevReleases"
         url = "https://maven.lavalink.dev/releases"
     }
+    // Per-commit snapshots built from the youtube-source 'main' branch
+    maven {
+        name "lavalinkDevSnapshots"
+        url "https://maven.lavalink.dev/snapshots"
+    }
 }
 
+// Lock the resolved versions of every configuration (written to <module>/gradle.lockfile)
+// https://docs.gradle.org/current/userguide/dependency_locking.html
+dependencyLocking {
+    lockAllConfigurations()
+}
+
+// Resolves every resolvable configuration so all lock state is written in one go:
+//   ./gradlew resolveAndLockAll --write-locks
+tasks.register('resolveAndLockAll') {
+    group = 'dependency locking'
+    description = 'Resolves all resolvable configurations. Run with --write-locks to update the lockfiles.'
+    notCompatibleWithConfigurationCache('Resolves configurations at execution time')
+
+    doFirst {
+        assert gradle.startParameter.writeDependencyLocks || !gradle.startParameter.lockedDependenciesToUpdate.isEmpty():
+                "$path must be run with the `--write-locks` or `--update-locks` flag"
+    }
+    doLast {
+        configurations.findAll { it.canBeResolved }.each { it.resolve() }
+    }
+}
 
 tasks.named('test', Test) {
     it.useJUnitPlatform()

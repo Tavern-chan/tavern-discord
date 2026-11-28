@@ -1,6 +1,9 @@
 package com.tavern.discord.layer;
 
+import com.tavern.domain.model.guild.GuildId;
 import com.tavern.utilities.CollectionUtils;
+import org.slf4j.ext.XLogger;
+import org.slf4j.ext.XLoggerFactory;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -55,6 +58,7 @@ public interface Injectables {
             public <T> T get(Class<T> type) {
                 Injectable<T> injectable = (Injectable<T>) injectables.get(type);
                 if (null == injectable) {
+                    XLoggerFactory.getXLogger(Injectables.class).trace("Injectable not found for type: {}", type);
                     return null;
                 }
                 return injectable.getInstance();

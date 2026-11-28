@@ -5,10 +5,12 @@ jakarta-annotations = '3.0.0'
 rxJava = '3.1.12'
 
 discordJda = '6.4.2'
-jDave = '0.1.7'
+jDave = '0.1.8'
 # Snapshot version for most recent youtube API fix
-lavaplayer = '2.2.6'
-lavaplayer-youtube = '1.18.1'
+lavaplayer = '2.2.7'
+# Snapshot built by upstream CI from the head of the youtube-source 'main' branch
+# https://github.com/lavalink-devs/youtube-source/commits/main
+lavaplayer-youtube = '2be8e542d3f6f178e048dca565892684c2e40177-SNAPSHOT'
 
 mongodb = '5.8.0'
 
@@ -47,7 +49,9 @@ discordJda = { module = 'net.dv8tion:JDA', version.ref = 'discordJda' }
 jdave-api = { module = 'club.minnced:jdave-api', version.ref = 'jDave' }
 # Pre-compiled per-platform natives. See https://github.com/MinnDevelopment/jdave?tab=readme-ov-file#installation
 jdave-natives-linux-x86x64 = { module = 'club.minnced:jdave-native-linux-x86-64', version.ref = 'jDave' }
+jdave-natives-linux-aarch64 = { module = 'club.minnced:jdave-native-linux-aarch64', version.ref = 'jDave' }
 jdave-natives-windows-x86x64 = { module = 'club.minnced:jdave-native-win-x86-64', version.ref = 'jDave' }
+jdave-natives-darwin = { module = 'club.minnced:jdave-native-darwin', version.ref = 'jDave' }
 
 # Lavaplayer for music streaming
 lavaplayer = { module = 'dev.arbjerg:lavaplayer', version.ref = 'lavaplayer' }
@@ -114,6 +118,15 @@ log4j = [
     'log4j-core',
     'log4j-slf4j',
     'jansi'
+]
+
+# JDave natives for every supported platform. NativeLibraryLoader picks the matching one at runtime
+# (from os.name / os.arch), extracts it to java.io.tmpdir and loads it via FFM.
+jdave-natives = [
+    'jdave-natives-linux-x86x64',
+    'jdave-natives-linux-aarch64',
+    'jdave-natives-windows-x86x64',
+    'jdave-natives-darwin'
 ]
 
 spock = [

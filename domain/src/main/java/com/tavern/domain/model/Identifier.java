@@ -14,7 +14,7 @@ public abstract class Identifier {
 	protected Identifier() { }
 
 	protected Identifier(String id) {
-		ValidationUtils.requireNonBlank(id, "Identifier cannot be null or blank");
+		this.id = ValidationUtils.requireNonBlank(id, "Identifier cannot be null or blank");
 	}
 
 	@Override
