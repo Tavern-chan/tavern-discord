@@ -56,16 +56,21 @@ final class TavernSlashCommandCache {
                     return;
                 }
                 for (MessageCommand messageCommand: slashCommand.aliases()) {
-                    MessageCommandAlias alias;
+                    List<MessageCommandAlias> aliases = new ArrayList<>();
                     try {
-                        alias = new MessageCommandAlias(commandId, commandClass, MessageCommandFormat.of(messageCommand));
-                        validateOptions(alias, messageOptionConverter);
+                        for (MessageCommandFormat format: MessageCommandFormat.of(messageCommand)) {
+                            MessageCommandAlias alias = new MessageCommandAlias(commandId, commandClass, format);
+                            validateOptions(alias, messageOptionConverter);
+                            aliases.add(alias);
+                        }
                     } catch (RuntimeException ex) {
                         throw new IllegalArgumentException(String.format("Invalid message command '%s' for command '%s'", messageCommand.alias(), commandId), ex);
                     }
-                    aliasToMessageCommands.computeIfAbsent(messageCommand.alias().toLowerCase(Locale.ROOT), __ -> new ArrayList<>())
-                        .add(alias);
-                    logger.debug("Registered message command '{}' for command '{}'", alias.format(), commandId);
+                    List<MessageCommandAlias> registered = aliasToMessageCommands.computeIfAbsent(messageCommand.alias().toLowerCase(Locale.ROOT), __ -> new ArrayList<>());
+                    for (MessageCommandAlias alias: aliases) {
+                        registered.add(alias);
+                        logger.debug("Registered message command '{}' for command '{}'", alias.format(), commandId);
+                    }
                 }
             });
         }

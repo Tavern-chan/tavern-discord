@@ -27,7 +27,8 @@ public final class GuildLavaPlayerFactory implements AutoCloseable {
     private static final Client[] YOUTUBE_CLIENTS = new Client[] {
         new Music(),
         new AndroidVr(),
-        new Android(),
+        // Broken with no fix, don't include
+        // new Android(),
         new Ios(),
         new Web(),
         new MWeb(),

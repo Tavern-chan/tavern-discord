@@ -11,16 +11,17 @@ public @interface MessageCommand {
      */
     String alias();
     /**
-     * Format of the message command
+     * Formats of the message command. A message runs the command with the first format it matches (in declaration
+     * order) whose values convert to the option types
      * <example>
      *     /play {song}
-     *     play {song}
+     *     format = "play {song}"
      * </example>
      * <example>
      *     /dice roll {count} {sides}
-     *     roll {count}d{sides}
+     *     format = {"roll {count}d{sides}", "roll {count} {sides}"}
      * </example>
-     * @return The command format
+     * @return The command formats
      */
-    String format();
+    String[] format();
 }

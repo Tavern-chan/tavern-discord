@@ -139,6 +139,9 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
             return;
         }
 
+        // First format that matches and whose values convert wins, e.g. 'roll 2 6' doesn't match 'roll {count}d{sides}'
+        // but does match 'roll {count} {sides}'
+        IllegalArgumentException conversionError = null;
         for (MessageCommandAlias messageCommand: messageCommands) {
             Optional<Map<String, String>> values = messageCommand.format().match(body);
             if (values.isEmpty()) {
@@ -149,9 +152,11 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
             try {
                 options = convertMessageOptions(messageCommand, values.get());
             } catch (IllegalArgumentException ex) {
-                logger.trace("Invalid message command options: {}", body, ex);
-                commandContext.reply(ex.getMessage() + "\n" + usage(messageCommands));
-                return;
+                logger.trace("Invalid message command options for format '{}': {}", messageCommand.format(), body, ex);
+                if (null == conversionError) {
+                    conversionError = ex;
+                }
+                continue;
             }
 
             TavernSlashCommand command = commandCache.getCommand(messageCommand.commandId().command());
@@ -168,6 +173,10 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
             return;
         }
 
+        if (null != conversionError) {
+            commandContext.reply(conversionError.getMessage() + "\n" + usage(messageCommands));
+            return;
+        }
         logger.trace("Message command '{}' doesn't match any format", body);
         commandContext.reply(usage(messageCommands));
     }

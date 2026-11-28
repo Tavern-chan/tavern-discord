@@ -5,7 +5,13 @@ import jakarta.annotation.Nullable;
 
 import java.util.Objects;
 
-@SlashCommand(name = "dice", description = "Roll a dice. Default: 1d6")
+@SlashCommand(
+    name = "dice",
+    description = "Roll a dice. Default: 1d6",
+    aliases = {
+        @MessageCommand(alias = "roll", format = {"roll {count}d{sides}", "roll {count} {sides}"})
+    }
+)
 public class DiceRollCommand {
     private final int count;
     private final int sides;

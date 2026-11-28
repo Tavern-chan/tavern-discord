@@ -32,8 +32,22 @@ public final class MessageCommandFormat {
         this.placeholders = placeholders;
     }
 
-    public static MessageCommandFormat of(MessageCommand messageCommand) {
-        return parse(messageCommand.alias(), messageCommand.format());
+    /**
+     * @return Every format of the message command, in declaration order
+     */
+    public static List<MessageCommandFormat> of(MessageCommand messageCommand) {
+        if (0 == messageCommand.format().length) {
+            throw new IllegalArgumentException(String.format("Message command '%s' has no format", messageCommand.alias()));
+        }
+        List<MessageCommandFormat> formats = new ArrayList<>();
+        for (String format: messageCommand.format()) {
+            MessageCommandFormat parsed = parse(messageCommand.alias(), format);
+            if (formats.stream().anyMatch(existing -> existing.getFormat().equalsIgnoreCase(parsed.getFormat()))) {
+                throw new IllegalArgumentException(String.format("Message command '%s' has duplicate format '%s'", messageCommand.alias(), format));
+            }
+            formats.add(parsed);
+        }
+        return Collections.unmodifiableList(formats);
     }
 
     public static MessageCommandFormat parse(String alias, String format) {
