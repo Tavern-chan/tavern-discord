@@ -16,6 +16,10 @@ import net.dv8tion.jda.api.entities.channel.ChannelType;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
 import net.dv8tion.jda.api.entities.channel.unions.GuildChannelUnion;
+import net.dv8tion.jda.api.events.GenericEvent;
+import net.dv8tion.jda.api.events.session.SessionResumeEvent;
+import net.dv8tion.jda.api.hooks.IEventManager;
+import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import net.dv8tion.jda.api.utils.cache.CacheFlag;
 import org.slf4j.ext.XLogger;
@@ -104,6 +108,8 @@ public final class TavernDiscordClient implements AutoCloseable {
             .addEventListeners(new SlashCommandListenerAdapter(injectables, typeConverter, slashCommandCache))
             .build();
         this.discordInterface.jda(jda);
+
+        logger.info("Logged in as {}", jda.getSelfUser().getName());
     }
 
     public void initializeGuilds(GuildConfigRepository repository, Set<GuildId> knownGuilds) {

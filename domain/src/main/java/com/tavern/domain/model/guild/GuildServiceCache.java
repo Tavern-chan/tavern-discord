@@ -3,12 +3,12 @@ package com.tavern.domain.model.guild;
 import com.tavern.domain.model.discord.UserId;
 import jakarta.annotation.Nullable;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 
 public class GuildServiceCache<Service> {
-    private final Map<GuildId, Service> serviceMap = new HashMap<>();
+    private final Map<GuildId, Service> serviceMap = new ConcurrentHashMap<>();
     private final BiFunction<GuildId, UserId, Service> serviceCreator;
 
     public GuildServiceCache(BiFunction<GuildId, UserId, Service> serviceCreator) {

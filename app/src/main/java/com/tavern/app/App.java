@@ -2,11 +2,14 @@ package com.tavern.app;
 
 import com.fasterxml.jackson.dataformat.javaprop.JavaPropsMapper;
 import com.tavern.app.config.TavernConfig;
+import com.tavern.audio.GuildLavaPlayer;
+import com.tavern.audio.GuildLavaPlayerFactory;
 import com.tavern.discord.layer.*;
 import com.tavern.discord.listeners.dice.RollSlashCommandListener;
 import com.tavern.discord.listeners.dice.roll.DiceFactory;
 import com.tavern.discord.listeners.drink.*;
 import com.tavern.discord.listeners.drink.quest.CampaignConfigListener;
+import com.tavern.discord.listeners.music.MusicCommandListener;
 import com.tavern.domain.model.*;
 import com.tavern.domain.model.guild.GuildService;
 import com.tavern.domain.model.guild.GuildServiceCache;
@@ -62,7 +65,9 @@ public class App {
 		GuildConfigRepository guildConfigRepository = new GuildConfigMemRepository();
         applicationContext.registerBean(GuildConfigRepository.class, () -> guildConfigRepository);
 		// TODO: EMM Set guild audio cache factory
-		GuildService guildService = new GuildService(discordInterface, guildConfigRepository, new GuildServiceCache<>((_0, _1) -> null));
+		GuildLavaPlayerFactory lavaPlayerFactory = new GuildLavaPlayerFactory(discordInterface);
+		GuildService guildService = new GuildService(discordInterface, guildConfigRepository, new GuildServiceCache<>((guildId, _1) -> lavaPlayerFactory.create(guildId)));
+		applicationContext.registerBean(GuildService.class, () -> guildService);
 		applicationContext.registerBean(GuildConfigRepository.class, () -> guildConfigRepository);
 
         DrinkPointCache cache = new DrinkPointCache();
@@ -86,7 +91,8 @@ public class App {
 				DrinkCommandListener.class,
 				PopPopCommandListener.class,
 				DrinkPointCommandListener.class,
-				CampaignConfigListener.class
+				CampaignConfigListener.class,
+				MusicCommandListener.class
 			))
 			.build();
 		discord.initializeGuilds(

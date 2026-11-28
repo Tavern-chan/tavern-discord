@@ -7,13 +7,10 @@ dependencies {
     implementation platform(project(':platform'))
     implementation project(':domain')
     implementation project(':utilities')
-    implementation project(':discord')
 
     implementation libs.bundles.core
     implementation libs.lavaplayer
     implementation libs.lavaplayer.youtube
-    implementation libs.discordJda
 
-    // Your current JDA version before upgrading to 6.0.0
-    implementation("net.dv8tion:JDA:6.0.0")
+    testImplementation libs.bundles.spock
 }

@@ -1,5 +1,6 @@
 package com.tavern.discord.layer;
 
+import com.tavern.domain.model.audio.AudioFrameSource;
 import com.tavern.domain.model.discord.*;
 import com.tavern.domain.model.guild.GuildId;
 import com.tavern.domain.model.guild.config.DrinkConfig;
@@ -8,6 +9,7 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Role;
+import net.dv8tion.jda.api.entities.channel.middleman.AudioChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.managers.AudioManager;
 import org.slf4j.ext.XLogger;
@@ -69,13 +71,16 @@ public final class DiscordInterfaceImpl implements DiscordInterface {
     }
 
     @Override
-    public void joinVc(GuildId guildId, VoiceChannelId channelId) {
+    public void joinVc(GuildId guildId, VoiceChannelId channelId, AudioFrameSource audioSource) {
         logger.info("Joining VC {} in guild {}", channelId, guildId);
-        Optional.ofNullable(jda().getGuildById(guildId.getId())).ifPresent(g ->
-            Optional.ofNullable(jda().getVoiceChannelById(channelId.getId())).ifPresent(vc ->
-                g.getAudioManager().openAudioConnection(vc)
-            )
-        );
+        Guild guild = Optional.ofNullable(jda().getGuildById(guildId.getId()))
+            .orElseThrow(() -> new IllegalStateException("Unknown guild " + guildId.getId()));
+        AudioChannel channel = Optional.ofNullable(guild.getChannelById(AudioChannel.class, channelId.getId()))
+            .orElseThrow(() -> new IllegalStateException("Unknown voice channel " + channelId));
+
+        AudioManager audioManager = guild.getAudioManager();
+        audioManager.setSendingHandler(new AudioFrameSourceSendHandler(audioSource));
+        audioManager.openAudioConnection(channel);
     }
 
     @Override

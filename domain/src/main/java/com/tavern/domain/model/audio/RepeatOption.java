@@ -1,6 +1,10 @@
 package com.tavern.domain.model.audio;
 
 public enum RepeatOption {
+    /** Repeat the current song */
     SINGLE,
-    PLAYLIST
+    /** Repeat the whole queue */
+    PLAYLIST,
+    /** Disable repeat */
+    OFF
 }
