@@ -31,6 +31,8 @@ Run all module tests with `./gradlew test`, or target the modules with tests, fo
 
 Tests are Groovy/Spock specifications under `src/test/groovy`. The shared convention plugin configures tests to use JUnit Platform. Run the tests for affected modules, then use `./gradlew build` when a broader check is appropriate.
 
+CI (`.github/workflows`): `gradle.yml` runs `./gradlew build` on Temurin 25 (keep it in step with the Dockerfile JDK) using `gradle/actions/setup-gradle` with the open-source `basic` cache provider; `codacy.yml` runs the Codacy security scan and uploads SARIF results. The build must not depend on the local properties file or `secrets/`.
+
 ## Dependencies and conventions
 
 - Follow the module build scripts and shared conventions in `buildSrc/src/main/groovy/com.tavern.groovy-common-conventions.gradle`.
