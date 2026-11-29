@@ -30,4 +30,8 @@ build
 
 # Custom
 .idea
+logs
 
+tavern-discord.properties
+# Compose secrets (see README.md)
+secrets/

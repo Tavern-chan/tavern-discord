@@ -4,9 +4,11 @@ plugins {
 }
 
 dependencies {
+    implementation platform(project(':platform'))
     implementation project(':utilities')
     implementation project(':domain')
 
     implementation libs.bundles.core
     implementation libs.bundles.jackson
+    implementation libs.mongodb.driver.sync
 }

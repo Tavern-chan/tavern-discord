@@ -8,23 +8,38 @@ plugins {
 
 def appName = 'tavern'
 def mainClassName = 'com.tavern.app.App'
-version = '1.0.0'
 description = 'Tavern discord integration'
 
 dependencies {
+    implementation platform(project(':platform'))
     implementation project(':utilities')
     implementation project(':discord')
     implementation project(':domain')
     implementation project(':audio')
     implementation project(':repository')
-    implementation project(':drinks')
 
     implementation libs.bundles.core
+    implementation libs.bundles.jackson
+    implementation libs.joptSimple
+    implementation libs.mongodb.driver.sync
+
+    runtimeOnly libs.bundles.log4j
+    // libdave natives required by jdave-api (used in :discord)
+    runtimeOnly libs.bundles.jdave.natives
 }
 
 application {
     // Define the main class for the application.
     mainClass = mainClassName
+
+    // Enable log4j2 colored logging
+    // jDave: allow FFM native access (the jar manifest attribute only applies when run via `java -jar`)
+    applicationDefaultJvmArgs = [ '-Dlog4j.skipJansi=false', '--enable-native-access=ALL-UNNAMED' ]
+}
+
+tasks.named("run") {
+    // Change working dir to root project dir instead of app project dir
+    workingDir = file(rootDir)
 }
 
 distributions {
@@ -42,9 +57,11 @@ distributions {
 }
 
 jar {
-    duplicatesStrategy DuplicatesStrategy.INCLUDE
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
     manifest {
-        attributes 'Main-Class': application.mainClass
+        attributes 'Main-Class': application.mainClass,
+        // jDave https://github.com/MinnDevelopment/jdave?tab=readme-ov-file#restricted-methods-warning
+        'Enable-Native-Access': 'ALL-UNNAMED'
     }
     archiveBaseName = 'tavern'
 

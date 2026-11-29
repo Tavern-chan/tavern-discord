@@ -4,11 +4,13 @@ plugins {
 }
 
 dependencies {
+    implementation platform(project(':platform'))
     implementation project(':domain')
     implementation project(':utilities')
 
     implementation libs.bundles.core
     implementation libs.discordJda
+    implementation libs.jdave.api
 
     testImplementation libs.bundles.spock
 }

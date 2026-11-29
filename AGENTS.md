@@ -1,0 +1,93 @@
+# Agent Guide
+
+## Project structure
+
+This is a multi-module Gradle project for a Discord bot. Keep changes in the module that owns the behavior and follow the existing patterns in that module.
+
+Keep this file up to date: when a change affects the project structure, build, dependencies, configuration, or how the bot is run, update the relevant section here as part of the same change.
+
+- `app`: application entry point and wiring; `com.tavern.app.App` loads configuration, creates the MongoDB client, and initializes the Discord client. It also builds the runnable fat jar (`tavern.jar`).
+- `audio`: audio playback integration.
+- `discord`: Discord client integration, listeners, and command handling.
+- `domain`: domain models and services.
+- `platform`: shared dependency platforms and BOMs.
+- `repository`: repository implementations. Guild config is currently stored in memory (`repository.mem`); `repository.mongo.TavernMongoClient` is an unused placeholder.
+- `utilities`: shared utilities.
+- `buildSrc`: shared Gradle convention plugin.
+
+## Build and test
+
+Use the checked-in Gradle wrapper:
+
+```bash
+./gradlew build
+```
+
+Run all module tests with `./gradlew test`, or target the modules with tests, for example:
+
+```bash
+./gradlew :discord:test :utilities:test
+```
+
+Tests are Groovy/Spock specifications under `src/test/groovy`. The shared convention plugin configures tests to use JUnit Platform. Run the tests for affected modules, then use `./gradlew build` when a broader check is appropriate.
+
+CI (`.github/workflows`): `gradle.yml` runs `./gradlew build` on Temurin 25 (keep it in step with the Dockerfile JDK) using `gradle/actions/setup-gradle` with the open-source `basic` cache provider; `codacy.yml` runs the Codacy security scan and uploads SARIF results. The build must not depend on the local properties file or `secrets/`.
+
+## Dependencies and conventions
+
+- Follow the module build scripts and shared conventions in `buildSrc/src/main/groovy/com.tavern.groovy-common-conventions.gradle`.
+- Add or update shared library versions in `gradle/libs.versions.toml`; use the existing version catalog aliases and dependency platforms where appropriate.
+- Keep code and tests consistent with the style and structure of nearby files.
+
+### Dependency locking
+
+The conventions plugin enables `dependencyLocking { lockAllConfigurations() }`, so every module using it has a committed `gradle.lockfile` (`platform` does not use the plugin and has no lockfile; Gradle also writes a root `settings-gradle.lockfile`). After adding, removing, or changing a dependency, regenerate the locks and commit the updated lockfiles:
+
+```bash
+./gradlew resolveAndLockAll --write-locks
+./gradlew resolveAndLockAll --update-locks group:name   # bump a single module
+```
+
+`resolveAndLockAll` fails unless one of those flags is passed. The youtube-source snapshot version is locked exactly, so changing it in the catalog requires rewriting the locks.
+
+### JDave native libraries
+
+JDA voice uses JDave (`TavernDiscordClient` registers `JDaveSessionFactory`). `discord` depends only on `jdave-api`; the per-platform `libdave` natives (`libs.bundles.jdave.natives`: Linux x86-64/aarch64, Windows, macOS) are `runtimeOnly` dependencies of `app` so they end up in `tavern.jar`. All JDave artifacts share the `jDave` catalog version. Native access is enabled via the `Enable-Native-Access` jar manifest attribute (for `java -jar`) and `--enable-native-access=ALL-UNNAMED` in `applicationDefaultJvmArgs` (for `:app:run`).
+
+### Discord commands
+
+Commands are `SlashCommandListener`s registered in `App`; `SlashCommandListenerAdapter` routes both slash commands and message commands to their `@SlashCommandHandler` methods. A command class (`@SlashCommand` + `@SlashCommandCreator` constructor with `@SlashCommandOption` parameters) can declare message aliases via `@SlashCommand(aliases = @MessageCommand(alias = "p", format = "p {song}"))`, so `<prefix>p <url>` runs the same handler as the slash (sub)command. The prefix is `discord.commandPrefix` (defaults to `$`).
+
+- Formats (`MessageCommandFormat`) must start with the alias; `{option}` placeholders match any text, whitespace matches one or more spaces, and the rest matches literally (case-insensitive). Placeholders must name constructor options of a text-convertible type (`MessageOptionConverter`: strings, numbers, booleans), and required/primitive options must appear in the format; violations fail at startup in `TavernSlashCommandCache`.
+- `format` accepts several formats per alias, e.g. `@MessageCommand(alias = "roll", format = {"roll {count}d{sides}", "roll {count} {sides}"})`. A message runs with the first format (in declaration order) that matches and whose values convert; the usage reply lists all formats.
+- Handlers must reply through `@Context CommandContext` (`reply`, `replyEphemeral`, `deferReply`), not `SlashCommandInteractionEvent`, so they work for both sources. Message commands can't be ephemeral and reply normally; `deferReply` shows typing.
+- `<prefix>help` is built in (`TavernSlashCommandCache.HELP_ALIAS`, `messageCommandHelp`): under a `# Message Commands` title it lists every message command format as `` `<prefix><format>`: <description> ``, using the `description` of the command class's `@SlashCommand`. Commands for subcommands are grouped under a `## ` header naming the parent command (plus subcommand group, if any), e.g. `p`/`play` under `music`, sorted by header; commands for top-level slash commands and `help` come last under an `## other` header (`OTHER_HEADER`). Within each group, commands (including `help`) are sorted alphabetically by alias, with an alias's formats in declaration order. Commands can't declare the `help` alias; that fails at startup.
+- Messages from bots/webhooks and unknown aliases are ignored silently; a known alias that doesn't match its format gets a usage reply. Requires the privileged Message Content intent.
+
+### MongoDB
+
+The app uses the MongoDB sync driver (`libs.mongodb.driver.sync`, versioned by the MongoDB BOM in `platform`). On startup, `App` creates the client, pings the database (failing fast on bad configuration), and registers `MongoClient` and `MongoDatabase` beans in the Spring context.
+
+## Configuration and running
+
+Start from `tavern-discord.properties.template` to create the local `tavern-discord.properties` file. It needs the Discord token file and the MongoDB settings; Spotify credentials are optional. The local properties file is ignored by Git—do not commit credentials or paste secret values into source, tests, or documentation.
+
+Discord settings (`TavernDiscordConfig`): `discord.tokenFile` is required and points at a file containing only the bot token (with Compose, `/run/secrets/discord_token`; on the host, e.g. `secrets/discord_token`). `App` reads it like the Mongo password file (trimmed, must not be empty). A plain `discord.token` is rejected at startup so the token never sits in the properties file.
+
+MongoDB settings (`TavernMongoConfig`): `mongo.connectionString` and `mongo.database` are required. `mongo.username` with `mongo.passwordFile` supplies credentials; `mongo.authDatabase` is optional and defaults to `mongo.database`. Keep passwords out of the connection string—the password is read from `mongo.passwordFile` (with Compose, `/run/secrets/mongo_tavern_password`). Config `toString()` output must not expose secrets.
+
+Run from the repository root with the Gradle application task:
+
+```bash
+./gradlew :app:run
+./gradlew :app:run --args="--config /path/to/tavern-discord.properties"
+```
+
+The app defaults to `tavern-discord.properties` and accepts a custom path via `--config`. The Dockerfile uses Temurin 25 for both its JDK build stage and JRE runtime stage; the Gradle build does not declare a Java toolchain or source-compatibility version.
+
+For container workflows, see `Dockerfile` and `compose.yaml`; the Compose setup mounts the local properties file into the container.
+
+- The runtime image runs as a non-root `app` user. Keep a glibc-based (Ubuntu) Temurin image: the Linux `libdave` needs glibc 2.38+ and libstdc++, so Alpine images won't work. JDave extracts `libdave` to `java.io.tmpdir`, which must stay writable.
+- Compose also runs a `mongo` service (`mongo:8.0`) reachable only from the Compose network as host `mongo`; no port is published, so `./gradlew :app:run` on the host cannot reach it. Data lives in the `mongo-data` volume, and `tavern` waits for its health check.
+- Credentials are Compose secrets read from the Git- and Docker-ignored `secrets/` folder: `discord_token`, `mongo_root_username`, `mongo_root_password`, and `mongo_tavern_password` (only `discord_token` and `mongo_tavern_password` are given to the `tavern` container). See `README.md` for creating them and their permissions.
+- `docker/mongo/init/create-tavern-user.js` creates the least-privileged `tavern` user (`readWrite` on the `tavern` database) only when the `mongo-data` volume is first initialized. The bot must never connect as root.

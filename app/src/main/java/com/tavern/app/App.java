@@ -1,171 +1,201 @@
 package com.tavern.app;
 
-import com.tavern.audio.LavaPlayerAudioService;
-import com.tavern.audio.ModeService;
-import com.tavern.discord.Discord;
-import com.tavern.discord.audio.*;
-import com.tavern.discord.command.parser.CommandParser;
-import com.tavern.discord.drinks.*;
-import com.tavern.discord.help.CommandHelpHandler;
-import com.tavern.discord.help.HelpHandler;
-import com.tavern.discord.roll.*;
-import com.tavern.domain.model.DomainRegistry;
-import com.tavern.domain.model.TavernCommands;
-import com.tavern.domain.model.audio.AudioService;
-import com.tavern.domain.model.audio.SongRepository;
-import com.tavern.domain.model.audio.SongService;
-import com.tavern.domain.model.audio.SpotifyService;
-import com.tavern.domain.model.command.CommandHandlerRegistry;
-import com.tavern.domain.model.drinks.ComradeService;
-import com.tavern.domain.model.drinks.DrinkRepository;
-import com.tavern.domain.model.drinks.DrinkService;
-import com.tavern.domain.model.drinks.QuestService;
-import com.tavern.domain.model.roll.RollService;
-import com.tavern.drinks.LocalComradeService;
-import com.tavern.drinks.LocalDrinkRepository;
-import com.tavern.drinks.LocalDrinkService;
-import com.tavern.drinks.LocalQuestService;
-import com.tavern.repository.file.FileSongRepository;
+import com.fasterxml.jackson.dataformat.javaprop.JavaPropsMapper;
+import com.mongodb.ConnectionString;
+import com.mongodb.MongoClientSettings;
+import com.mongodb.MongoCredential;
+import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoClients;
+import com.mongodb.client.MongoDatabase;
+import com.tavern.app.config.TavernConfig;
+import com.tavern.app.config.TavernDiscordConfig;
+import com.tavern.app.config.TavernMongoConfig;
+import com.tavern.audio.GuildLavaPlayer;
+import com.tavern.audio.GuildLavaPlayerFactory;
+import com.tavern.discord.layer.*;
+import com.tavern.discord.listeners.dice.RollSlashCommandListener;
+import com.tavern.discord.listeners.dice.roll.DiceFactory;
+import com.tavern.discord.listeners.drink.*;
+import com.tavern.discord.listeners.drink.quest.CampaignConfigListener;
+import com.tavern.discord.listeners.music.MusicCommandListener;
+import com.tavern.domain.model.*;
+import com.tavern.domain.model.guild.GuildService;
+import com.tavern.domain.model.guild.GuildServiceCache;
+import com.tavern.domain.model.guild.config.GuildConfigRepository;
+import com.tavern.domain.model.repository.GetOptions;
+import com.tavern.repository.mem.GuildConfigMemRepository;
+import com.tavern.utilities.StringUtils;
+import joptsimple.*;
+import org.bson.Document;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 import org.springframework.context.support.GenericApplicationContext;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.util.Properties;
-import java.util.Scanner;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.LinkedList;
 
 public class App {
 	private static final XLogger logger = XLoggerFactory.getXLogger(App.class);
 
-	public static void main(String[] args) throws Exception {
-		logger.info("Initializing Tavern");
-		String appConfigLocation = "./tavern-discord.properties";
-		Properties properties = new Properties();
+	public static void main(String[] pArgs) {
+		OptionParser parser = new OptionParser();
+		OptionSpec<String> configSpec = parser.accepts("config", "Path to tavern-discord.properties file")
+			.withRequiredArg()
+			.defaultsTo("tavern-discord.properties");
+		OptionSpec<?> helpSpec = parser.acceptsAll(Arrays.asList("help", "h", "?"), "Prints this help message").forHelp();
 
-		if (null != args && args.length == 1) {
-			appConfigLocation = args[0];
-			properties.load(new FileInputStream(appConfigLocation));
-		} else if (1 < args.length) {
-			String discordToken = args[0];
-			String songFileLocation = args[1];
-			String commandPrefix = args.length == 2 ? "$" : args[2];
-			String spotifyClientId = args.length > 4 ? "" : args[3];
-			String spotifyClientSecret = args.length > 5 ? "" : args[4];
-
+		OptionSet args = parser.parse(pArgs);
+		if (args.has(helpSpec)) {
 			try {
-				File tavernDiscordProperties = new File(appConfigLocation);
-				if (tavernDiscordProperties.createNewFile()) {
-					logger.debug("Tavern properties file created");
-				} else {
-					logger.debug("Tavern properties file already exists");
-				}
-
-				properties.setProperty("discordToken", discordToken);
-				properties.setProperty("songFileLocation", songFileLocation);
-				properties.setProperty("command.prefix", commandPrefix);
-				properties.setProperty("spotifyClientId", spotifyClientId);
-				properties.setProperty("spotifyClientSecret", spotifyClientSecret);
-				properties.store(new FileOutputStream(tavernDiscordProperties), null);
-				properties.load(new FileInputStream(appConfigLocation));
-			} catch (Exception ex) {
-				logger.error("There was an issue creating the tavern-discord.properties", ex);
+				parser.printHelpOn(System.out);
+				System.exit(0);
+			} catch (IOException ex) {
+				throw new IllegalStateException("Failed to print help menu", ex);
 			}
-		} else {
-			properties.load(new FileInputStream(appConfigLocation));
 		}
 
-		AppConfig appConfig = new AppConfig(properties);
-		logger.info("Reading configuration file at {}", appConfigLocation);
-		properties.load(new FileInputStream(appConfigLocation));
+		logger.info("Initializing Tavern v{}", AppConstants.VERSION);
+        logger.debug("Running with arguments: {}", Arrays.toString(pArgs));
+
+		TavernConfig config;
+		try {
+			logger.debug("Running in: {}", new File(".").getAbsoluteFile().getCanonicalFile());
+			config = readTavernConfig(configSpec, args);
+		} catch (IOException ex) {
+			throw new IllegalStateException(String.format("Failed to read configuration file at '%s'", configSpec.value(args)), ex);
+		}
+
+        logger.info("Initializing application context");
+		DiscordInterfaceImpl discordInterface = new DiscordInterfaceImpl();
+        GenericApplicationContext applicationContext = new GenericApplicationContext();
+        applicationContext.registerBean(TavernMetadata.class, () -> new TavernMetadata(AppConstants.VERSION));
+        applicationContext.registerBean(TavernConfig.class, () -> config);
+        applicationContext.registerBean(DiceFactory.class, DiceFactory::new);
+
+		logger.info("Initializing MongoDB client");
+		MongoClient mongoClient = createMongoClient(config.getMongo());
+		MongoDatabase mongoDatabase = mongoClient.getDatabase(config.getMongo().getDatabase());
+		mongoDatabase.runCommand(new Document("ping", 1));
+		logger.info("Connected to MongoDB database '{}'", mongoDatabase.getName());
+		// MongoClient is AutoCloseable, so the context closes it on shutdown
+		applicationContext.registerBean(MongoClient.class, () -> mongoClient);
+		applicationContext.registerBean(MongoDatabase.class, () -> mongoDatabase);
+		GuildConfigRepository guildConfigRepository = new GuildConfigMemRepository();
+        applicationContext.registerBean(GuildConfigRepository.class, () -> guildConfigRepository);
+
+		GuildLavaPlayerFactory lavaPlayerFactory = new GuildLavaPlayerFactory(discordInterface);
+		GuildService guildService = new GuildService(discordInterface, guildConfigRepository, new GuildServiceCache<>((guildId, _1) -> lavaPlayerFactory.create(guildId)));
+		applicationContext.registerBean(GuildService.class, () -> guildService);
+		applicationContext.registerBean(GuildConfigRepository.class, () -> guildConfigRepository);
+
+        DrinkPointCache cache = new DrinkPointCache();
+        applicationContext.registerBean(DrinkPointCache.class, () -> cache);
+
+        logger.debug("Refreshing and starting application context");
+        applicationContext.refresh();
+        applicationContext.registerShutdownHook();
+        applicationContext.start();
 
 		logger.info("Initializing Discord API");
-		CommandHandlerRegistry commandHandlerRegistry = new CommandHandlerRegistry();
-		CommandParser commandParser = new CommandParser(appConfig.getPrefix(), TavernCommands.getCommands());
+		TavernDiscordClient discord = TavernDiscordClient.builder(discordInterface, readDiscordToken(config.getDiscord()))
+			.commandPrefix(config.getDiscord().getCommandPrefix())
+			.injectables(new Injectables() {
+				@Override
+				public <T> T get(Class<T> type) {
+					return applicationContext.getBean(type);
+				}
+			})
+			.listeners(Arrays.asList(
+				RollSlashCommandListener.class,
+				DrinkCommandListener.class,
+				PopPopCommandListener.class,
+				DrinkPointCommandListener.class,
+				CampaignConfigListener.class,
+				MusicCommandListener.class
+			))
+			.build();
+		discord.initializeGuilds(
+			guildConfigRepository,
+			guildService.getInitializedGuilds()
+		);
 
-		if (appConfig.getDiscordToken() == null || appConfig.getDiscordToken().isEmpty()) {
-			logger.info("DiscordToken is empty, please enter now:");
-			properties.setProperty("discordToken", new Scanner(System.in).next());
-			properties.store(new FileOutputStream(appConfigLocation), null);
+		try {
+			if (!discord.awaitReady()) {
+				logger.error("Failed to connect to discord. Exiting...");
+				System.exit(1);
+			}
+		} catch (InterruptedException ex) {
+			throw new IllegalStateException("Interrupted while connecting to Discord", ex);
 		}
-		Discord discord = new Discord(appConfig.getDiscordToken(), commandParser, commandHandlerRegistry);
 
-		logger.info("Initializing application context");
-		GenericApplicationContext applicationContext = new GenericApplicationContext();
-		applicationContext.registerBean(RollService.class, RollService::new);
-
-		SongRepository songRepository = new FileSongRepository(appConfig.getSongFile());
-
-		applicationContext.registerBean(SongRepository.class, () -> songRepository);
-		applicationContext.registerBean(SongService.class, () -> new SongService(
-			applicationContext.getBean(SongRepository.class),
-			applicationContext.getBean(SpotifyService.class)
-		));
-		applicationContext.registerBean(AudioService.class, () -> new LavaPlayerAudioService(
-			applicationContext.getBean(ModeService.class)
-		));
-		applicationContext.registerBean(ModeService.class, () -> new ModeService(
-			applicationContext.getBean(SongRepository.class)
-		));
-		applicationContext.registerBean(SpotifyService.class, () -> new SpotifyService(
-			appConfig.getSpotifyClientId(),
-			appConfig.getSpotifyClientSecret()
-		));
-		applicationContext.registerBean(ComradeService.class, LocalComradeService::new);
-		applicationContext.registerBean(DrinkRepository.class, LocalDrinkRepository::new);
-		applicationContext.registerBean(QuestService.class, LocalQuestService::new);
-		applicationContext.registerBean(DrinkService.class, () -> new LocalDrinkService(
-			applicationContext.getBean(DrinkRepository.class),
-			applicationContext.getBean(QuestService.class),
-			applicationContext.getBean(ComradeService.class)
-		));
-
-		logger.info("Starting application context");
-		applicationContext.refresh();
-		applicationContext.start();
-		new DomainRegistry().setApplicationContext(applicationContext);
-
-		RollService rollService = applicationContext.getBean(RollService.class);
-		DrinkService drinkService = applicationContext.getBean(DrinkService.class);
-		AudioService audioService = applicationContext.getBean(AudioService.class);
-		SongService songService = applicationContext.getBean(SongService.class);
-
-		logger.info("Loading in command handlers");
-		commandHandlerRegistry
-			.add(new DefaultRollHandler(rollService))
-			.add(new SidesRollHandler(rollService))
-			.add(new AmountAndSidesRollHandler(rollService))
-			.add(new AmountXSidesHandler(rollService))
-			.add(new RollTideHandler())
-			.add(new HelpHandler(discord.getCommandParser().getPrefix()))
-			.add(new CommandHelpHandler(discord.getCommandParser()))
-			.add(new PlayCommandHandler(songService, audioService))
-			.add(new NowPlayingCommandHandler(audioService))
-			.add(new StopCommandHandler(audioService))
-			.add(new SkipCommandHandler(audioService))
-			.add(new SkipTimeCommandHandler(audioService))
-			.add(new PauseCommandHandler(audioService))
-			.add(new UnpauseCommandHandler(audioService))
-			.add(new JoinCommandHandler(audioService))
-			.add(new LeaveCommandHandler(audioService))
-			.add(new SongsCommandHandler(songService))
-			.add(new AddSongCommandHandler(songService))
-			.add(new AddSongWithCategoryCommandHandler(songService))
-			.add(new RemoveSongCommandHandler(songService))
-			.add(new QueueCommandHandler(audioService))
-			.add(new ClearCommandHandler(audioService))
-			.add(new ComradeCommandHandler(drinkService.getComradeService(), audioService))
-			.add(new UncomradeCommandHandler(drinkService.getComradeService()))
-			.add(new DrinkCommandHandler(drinkService))
-			.add(new PopPopCommandHandler(drinkService))
-			.add(new DrinksCommandHandler(drinkService))
-			.add(new ShuffleQueueCommandHandler(audioService))
-			.add(new PlayNextCommandHandler(songService, audioService))
-			.add(new WeaveSongCommandHandler(songService, audioService))
-			.add(new PlayModeCommandHandler(songService, audioService));
-
-		discord.start();
+		logger.info("Tavern Initialized");
     }
+
+	private static MongoClient createMongoClient(TavernMongoConfig mongoConfig) {
+		if (mongoConfig == null || mongoConfig.getConnectionString() == null || mongoConfig.getConnectionString().isBlank()) {
+			throw new IllegalStateException("Missing required configuration 'mongo.connectionString'");
+		}
+		if (mongoConfig.getDatabase() == null || mongoConfig.getDatabase().isBlank()) {
+			throw new IllegalStateException("Missing required configuration 'mongo.database'");
+		}
+
+		MongoClientSettings.Builder settings = MongoClientSettings.builder()
+			.applyConnectionString(new ConnectionString(mongoConfig.getConnectionString()))
+			.applicationName("tavern");
+		if (!StringUtils.isNullOrBlank(mongoConfig.getUsername())) {
+			// Keep the password out of the connection string; it is read from a separate file (e.g. a compose secret)
+			settings.credential(MongoCredential.createCredential(
+				mongoConfig.getUsername(),
+				mongoConfig.getAuthDatabase(),
+				readMongoPassword(mongoConfig.getPasswordFile())
+			));
+		}
+		return MongoClients.create(settings.build());
+	}
+
+	private static String readDiscordToken(TavernDiscordConfig discordConfig) {
+		if (discordConfig != null && !StringUtils.isNullOrBlank(discordConfig.getToken())) {
+			throw new IllegalStateException("'discord.token' is no longer supported; move the token into a secret file and set 'discord.tokenFile' instead");
+		}
+		if (discordConfig == null || StringUtils.isNullOrBlank(discordConfig.getTokenFile())) {
+			throw new IllegalStateException("Missing required configuration 'discord.tokenFile'");
+		}
+		return readSecretFile("Discord token", discordConfig.getTokenFile());
+	}
+
+	private static char[] readMongoPassword(String passwordFile) {
+		if (StringUtils.isNullOrBlank(passwordFile)) {
+			throw new IllegalStateException("Missing required configuration 'mongo.passwordFile' (required when 'mongo.username' is set)");
+		}
+		return readSecretFile("MongoDB password", passwordFile).toCharArray();
+	}
+
+	private static String readSecretFile(String description, String file) {
+		try {
+			// Strip the trailing newline most editors / `echo` add
+			String secret = Files.readString(Path.of(file), StandardCharsets.UTF_8).strip();
+			if (secret.isEmpty()) {
+				throw new IllegalStateException(String.format("%s file '%s' is empty", description, file));
+			}
+			return secret;
+		} catch (IOException ex) {
+			throw new IllegalStateException(String.format("Failed to read %s file '%s'", description, file), ex);
+		}
+	}
+
+	private static TavernConfig readTavernConfig(OptionSpec<String> configSpec, OptionSet args) throws IOException {
+		logger.debug("Reading configuration file at {}", configSpec.value(args));
+
+		JavaPropsMapper mapper = new JavaPropsMapper();
+		try (Reader tavernPropertiesReader = new FileReader(configSpec.value(args), Constants.CHARSET)) {
+			TavernConfig config = mapper.readValue(tavernPropertiesReader, TavernConfig.class);
+			logger.info("Successfully loaded configuration: {}", config);
+			return config;
+		}
+	}
 
 }

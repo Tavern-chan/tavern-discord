@@ -1,0 +1,197 @@
+package com.tavern.discord.layer
+
+import com.tavern.discord.layer.command.CommandId
+import com.tavern.discord.layer.command.message.MessageOptionConverter
+import com.tavern.discord.layer.command.slash.SlashCommandListener
+import com.tavern.discord.layer.command.slash.TavernSlashCommand
+import com.tavern.discord.layer.command.slash.TavernSlashCommandFactory
+import com.tavern.discord.layer.command.slash.annotations.MessageCommand
+import com.tavern.discord.layer.command.slash.annotations.SlashCommand
+import com.tavern.discord.layer.command.slash.annotations.SlashCommandCreator
+import com.tavern.discord.listeners.dice.ExpressionRollCommand
+import com.tavern.discord.listeners.dice.RollSlashCommandListener
+import com.tavern.discord.listeners.drink.PopPopCommand
+import com.tavern.discord.listeners.drink.PopPopCommandListener
+import com.tavern.discord.listeners.music.MusicCommandListener
+import com.tavern.discord.listeners.music.ClearCommand
+import com.tavern.discord.listeners.music.PlayCommand
+import com.tavern.discord.listeners.music.QueueCommand
+import com.tavern.discord.listeners.music.ResumeCommand
+import com.tavern.discord.listeners.music.StopCommand
+import com.tavern.utilities.convert.TypeConverterRegistries
+import spock.lang.Specification
+
+class TavernSlashCommandCacheTest extends Specification {
+
+    def "message command aliases route to their slash sub command"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [MusicCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        when:
+        def messageCommands = cache.getMessageCommands(alias)
+
+        then:
+        messageCommands.size() == 1
+        messageCommands[0].commandId() == new CommandId("music", null, "play")
+        messageCommands[0].commandClass() == PlayCommand
+        messageCommands[0].format().match("$alias https://www.youtube.com/watch?v=WCdmNRu3Vjo") ==
+            Optional.of([song: "https://www.youtube.com/watch?v=WCdmNRu3Vjo"])
+
+        where:
+        alias << ["play", "p", "PLAY"]
+    }
+
+    def "#alias message command routes to /music #alias"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [MusicCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        when:
+        def messageCommands = cache.getMessageCommands(alias)
+
+        then:
+        messageCommands.size() == 1
+        messageCommands[0].commandId() == new CommandId("music", null, alias)
+        messageCommands[0].commandClass() == commandClass
+        messageCommands[0].format().match(alias.toUpperCase()) == Optional.of([:])
+
+        where:
+        alias    || commandClass
+        "resume" || ResumeCommand
+        "clear"  || ClearCommand
+        "queue"  || QueueCommand
+        "stop"   || StopCommand
+    }
+
+    def "roll message command '#message' routes to /roll expression"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [RollSlashCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        when:
+        def messageCommands = cache.getMessageCommands("roll")
+
+        then:
+        messageCommands.size() == 1
+        messageCommands[0].commandId() == new CommandId("roll", null, "expression")
+        messageCommands[0].commandClass() == ExpressionRollCommand
+        messageCommands[0].format().getFormat() == "roll {expression}"
+        messageCommands[0].format().match(message) == Optional.of([expression: expression])
+
+        where:
+        message                 || expression
+        "roll 2d6"              || "2d6"
+        "ROLL 1d20 + 5"         || "1d20 + 5"
+        "roll 2d6 - 1d4 + 3  "  || "2d6 - 1d4 + 3"
+    }
+
+    def "poppop message command '#message' routes to /poppop"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [PopPopCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        when:
+        def messageCommands = cache.getMessageCommands("poppop")
+
+        then:
+        messageCommands.size() == 1
+        messageCommands[0].commandId() == new CommandId("poppop", null, null)
+        messageCommands[0].commandClass() == PopPopCommand
+        messageCommands[0].format().match(message) == Optional.of([:])
+
+        where:
+        message << ["poppop", "POPPOP"]
+    }
+
+    def "unknown aliases have no message commands"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [MusicCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        expect:
+        cache.getMessageCommands("music").isEmpty()
+    }
+
+    def "help groups subcommands under their parent command and top-level commands under other at the end, sorted by alias"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [MusicCommandListener, PopPopCommandListener, RollSlashCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        when:
+        def help = cache.messageCommandHelp("\$")
+
+        then:
+        cache.getAllMessageCommands()*.format()*.getFormat() == [
+            "clear", "p {song}", "pause", "play {song}", "pn {song}", "poppop", "pp", "queue", "repeat {mode}",
+            "resume", "roll {expression}", "shuffle", "shuffle {mode}", "skip", "skip {count}", "stop"
+        ]
+        help == """# Message Commands
+
+## music
+`\$clear`: Clear the queue
+`\$p {song}`: Add a song to the end of the queue
+`\$pause`: Pause the current song
+`\$play {song}`: Add a song to the end of the queue
+`\$pn {song}`: Add a song to the start of the queue
+`\$queue`: Show the current song and the queue
+`\$repeat {mode}`: Repeat the current song or the whole queue
+`\$resume`: Resume the current song
+`\$shuffle`: Shuffle the queue. Default: once
+`\$shuffle {mode}`: Shuffle the queue. Default: once
+`\$skip`: Skip the current song
+`\$skip {count}`: Skip the current song
+`\$stop`: Stop playing, clear the queue and leave the voice channel
+## roll
+`\$roll {expression}`: Custom roll expression similar to roll20
+## other
+`\$help`: Show this message
+`\$poppop`: Pop pop!
+`\$pp`: Pop pop!"""
+    }
+
+    def "help alias is reserved"() {
+        when:
+        new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [HelpAliasListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        then:
+        def ex = thrown(IllegalArgumentException)
+        ex.message.contains("reserved")
+    }
+
+    @SlashCommand(name = "helper", description = "Help", aliases = [@MessageCommand(alias = "HELP", format = "HELP")])
+    static class HelpAliasCommand {
+        @SlashCommandCreator
+        HelpAliasCommand() {
+        }
+    }
+
+    static class HelpAliasListener implements SlashCommandListener {
+        @Override
+        TavernSlashCommand getCommand(TavernSlashCommandFactory factory) {
+            return factory.simple(HelpAliasCommand)
+        }
+    }
+}

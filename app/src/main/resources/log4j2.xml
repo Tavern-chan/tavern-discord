@@ -7,7 +7,10 @@
         </File>
         <Console name="Console" target="SYSTEM_OUT">
             <PatternLayout>
-                <Pattern>%d{yyyy/MM/dd HH:mm:ss} [Thread: %t] %level %logger %marker %message%n</Pattern>
+                <!-- Colored logging -->
+                <Pattern>%highlight{%d{yyyy/MM/dd HH:mm:ss} [Thread: %t] %level %logger %marker %message%n}{FATAL=white, ERROR=red, WARN=yellow, INFO=green, DEBUG=cyan, TRACE=blue}</Pattern>
+                <!-- No log colors -->
+                <!-- <Pattern>%d{yyyy/MM/dd HH:mm:ss} [Thread: %t] %level %logger %marker %message%n</Pattern> -->
             </PatternLayout>
         </Console>
     </Appenders>
@@ -23,6 +26,11 @@
         </Logger>
 
         <Logger name="net.dv8tion.jda" level="warn" additivity="false">
+            <AppenderRef ref="Console"/>
+            <AppenderRef ref="File"/>
+        </Logger>
+
+        <Logger name="org.springframework" level="info" additivity="false">
             <AppenderRef ref="Console"/>
             <AppenderRef ref="File"/>
         </Logger>
