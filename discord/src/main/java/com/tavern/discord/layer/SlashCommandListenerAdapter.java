@@ -125,6 +125,10 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         }
 
         String alias = body.split("\\s+", 2)[0];
+        if (TavernSlashCommandCache.HELP_ALIAS.equalsIgnoreCase(alias)) {
+            new MessageCommandContext(event).reply(commandCache.messageCommandHelp(prefix));
+            return;
+        }
         List<MessageCommandAlias> messageCommands = commandCache.getMessageCommands(alias);
         if (messageCommands.isEmpty()) {
             // Could be meant for another bot sharing the prefix, so don't reply

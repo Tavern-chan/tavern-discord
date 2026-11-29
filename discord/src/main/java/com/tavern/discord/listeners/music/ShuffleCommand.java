@@ -5,7 +5,14 @@ import com.tavern.domain.model.audio.ShuffleOption;
 
 import java.util.Locale;
 
-@SlashCommand(name = "shuffle", description = "Shuffle the queue. Default: once")
+@SlashCommand(
+    name = "shuffle",
+    description = "Shuffle the queue. Default: once",
+    aliases = {
+        @MessageCommand(alias = "shuffle", format = "shuffle"),
+        @MessageCommand(alias = "shuffle", format = "shuffle {mode}")
+    }
+)
 public class ShuffleCommand {
     static final String MODE_OPTION = "mode";
 

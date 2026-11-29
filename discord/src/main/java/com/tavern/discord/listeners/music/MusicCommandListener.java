@@ -46,14 +46,14 @@ public class MusicCommandListener implements SlashCommandListener {
         return factory.builder(COMMAND, "Play music in a voice channel")
             .addSubCommand(PlayCommand.class)
             .addSubCommand(PlayNowCommand.class)
-            .addSimpleSubCommand("pause", "Pause the current song")
-            .addSimpleSubCommand("resume", "Resume the current song")
+            .addSubCommand(PauseCommand.class)
+            .addSubCommand(ResumeCommand.class)
             .addSubCommand(SkipCommand.class)
             .addSubCommand(RepeatCommand.class, sub -> addChoices(sub, RepeatCommand.MODE_OPTION, "single", "playlist", "off"))
             .addSubCommand(ShuffleCommand.class, sub -> addChoices(sub, ShuffleCommand.MODE_OPTION, "once", "continuous", "off"))
-            .addSimpleSubCommand("clear", "Clear the queue")
-            .addSimpleSubCommand("queue", "Show the current song and the queue")
-            .addSimpleSubCommand("stop", "Stop playing, clear the queue and leave the voice channel")
+            .addSubCommand(ClearCommand.class)
+            .addSubCommand(QueueCommand.class)
+            .addSubCommand(StopCommand.class)
             .build();
     }
 

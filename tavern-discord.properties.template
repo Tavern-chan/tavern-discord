@@ -1,11 +1,8 @@
 
-# Token for the bot to log into the Discord API
-discord.token:
+# File containing only the token for the bot to log into the Discord API (the compose secret `secrets/discord_token`).
+# For `./gradlew :app:run` on the host, point it at the local file instead, e.g. secrets/discord_token
+discord.tokenFile=/run/secrets/discord_token
 discord.commandPrefix:$
-
-# Optional Spotify support. Need API key
-spotify.client.id=
-spotify.client.secret=
 
 # MongoDB. With docker compose, the host is the `mongo` service. Keep credentials out of the connection string;
 # the password is read from `mongo.passwordFile` (the compose secret `secrets/mongo_tavern_password`)

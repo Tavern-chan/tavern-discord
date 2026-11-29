@@ -19,6 +19,14 @@ import java.util.stream.Collectors;
 
 final class TavernSlashCommandCache {
     private static final XLogger logger = XLoggerFactory.getXLogger(TavernSlashCommandCache.class);
+    /**
+     * Built-in message command listing the usage of every message command
+     */
+    static final String HELP_ALIAS = "help";
+    /**
+     * Help header for message commands of top-level slash commands
+     */
+    static final String OTHER_HEADER = "other";
     
     private final Map<String, CachedCommandHandler> nameToSlashCommand;
     // Lower-case alias -> message commands, in declaration order
@@ -56,6 +64,9 @@ final class TavernSlashCommandCache {
                     return;
                 }
                 for (MessageCommand messageCommand: slashCommand.aliases()) {
+                    if (HELP_ALIAS.equalsIgnoreCase(messageCommand.alias())) {
+                        throw new IllegalArgumentException(String.format("Message command alias '%s' of command '%s' is reserved", messageCommand.alias(), commandId));
+                    }
                     List<MessageCommandAlias> aliases = new ArrayList<>();
                     try {
                         for (MessageCommandFormat format: MessageCommandFormat.of(messageCommand)) {
@@ -125,6 +136,74 @@ final class TavernSlashCommandCache {
      */
     public List<MessageCommandAlias> getMessageCommands(String alias) {
         return aliasToMessageCommands.getOrDefault(alias.toLowerCase(Locale.ROOT), List.of());
+    }
+
+    /**
+     * @return Every message command, sorted by alias, then in declaration order
+     */
+    public List<MessageCommandAlias> getAllMessageCommands() {
+        return aliasToMessageCommands.entrySet().stream()
+            .sorted(Map.Entry.comparingByKey())
+            .flatMap(entry -> entry.getValue().stream())
+            .toList();
+    }
+
+    /**
+     * Message commands for subcommands are grouped under a header naming their parent command (and subcommand group),
+     * sorted by header; the ones for top-level slash commands, and help, are grouped under an "other" header at the end.
+     * Commands in each group are sorted by alias, then in declaration order
+     *
+     * @param prefix Message command prefix
+     * @return Usage of every message command as {@code command: description}, with the description of the slash command it runs
+     */
+    public String messageCommandHelp(String prefix) {
+        List<MessageCommandAlias> topLevel = new ArrayList<>();
+        Map<String, List<MessageCommandAlias>> headerToCommands = new TreeMap<>();
+        for (MessageCommandAlias messageCommand: getAllMessageCommands()) {
+            CommandId commandId = messageCommand.commandId();
+            if (null == commandId.subCommandGroup() && null == commandId.subCommand()) {
+                topLevel.add(messageCommand);
+            } else {
+                headerToCommands.computeIfAbsent(slashCommandParent(commandId), header -> new ArrayList<>()).add(messageCommand);
+            }
+        }
+
+        StringBuilder help = new StringBuilder("# Message Commands\n");
+        for (Map.Entry<String, List<MessageCommandAlias>> group: headerToCommands.entrySet()) {
+            help.append("\n## ").append(group.getKey());
+            for (MessageCommandAlias messageCommand: group.getValue()) {
+                appendHelpLine(help, prefix, messageCommand);
+            }
+        }
+        help.append("\n## ").append(OTHER_HEADER);
+        boolean helpListed = false;
+        for (MessageCommandAlias messageCommand: topLevel) {
+            if (!helpListed && HELP_ALIAS.compareTo(messageCommand.format().getAlias().toLowerCase(Locale.ROOT)) < 0) {
+                appendHelpLine(help, prefix, HELP_ALIAS, "Show this message");
+                helpListed = true;
+            }
+            appendHelpLine(help, prefix, messageCommand);
+        }
+        if (!helpListed) {
+            appendHelpLine(help, prefix, HELP_ALIAS, "Show this message");
+        }
+        return help.toString();
+    }
+
+    private static String slashCommandParent(CommandId commandId) {
+        return null == commandId.subCommandGroup()
+            ? commandId.command()
+            : commandId.command() + ' ' + commandId.subCommandGroup();
+    }
+
+    private static void appendHelpLine(StringBuilder help, String prefix, MessageCommandAlias messageCommand) {
+        // Message commands are only registered for classes annotated with SlashCommand
+        String description = messageCommand.commandClass().getAnnotation(SlashCommand.class).description();
+        appendHelpLine(help, prefix, messageCommand.format().getFormat(), description);
+    }
+
+    private static void appendHelpLine(StringBuilder help, String prefix, String format, String description) {
+        help.append("\n`").append(prefix).append(format).append("`: ").append(description);
     }
 
     @Nullable

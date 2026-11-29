@@ -2,7 +2,13 @@ package com.tavern.discord.listeners.music;
 
 import com.tavern.discord.layer.command.slash.annotations.*;
 
-@SlashCommand(name = "play-now", description = "Add a song to the start of the queue")
+@SlashCommand(
+    name = "play-now",
+    description = "Add a song to the start of the queue",
+    aliases = {
+        @MessageCommand(alias = "pn", format = "pn {song}")
+    }
+)
 public class PlayNowCommand {
     private final String song;
 

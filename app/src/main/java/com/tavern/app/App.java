@@ -8,6 +8,7 @@ import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import com.mongodb.client.MongoDatabase;
 import com.tavern.app.config.TavernConfig;
+import com.tavern.app.config.TavernDiscordConfig;
 import com.tavern.app.config.TavernMongoConfig;
 import com.tavern.audio.GuildLavaPlayer;
 import com.tavern.audio.GuildLavaPlayerFactory;
@@ -100,7 +101,7 @@ public class App {
         applicationContext.start();
 
 		logger.info("Initializing Discord API");
-		TavernDiscordClient discord = TavernDiscordClient.builder(discordInterface, config.getDiscord().getToken())
+		TavernDiscordClient discord = TavernDiscordClient.builder(discordInterface, readDiscordToken(config.getDiscord()))
 			.commandPrefix(config.getDiscord().getCommandPrefix())
 			.injectables(new Injectables() {
 				@Override
@@ -156,19 +157,33 @@ public class App {
 		return MongoClients.create(settings.build());
 	}
 
+	private static String readDiscordToken(TavernDiscordConfig discordConfig) {
+		if (discordConfig != null && !StringUtils.isNullOrBlank(discordConfig.getToken())) {
+			throw new IllegalStateException("'discord.token' is no longer supported; move the token into a secret file and set 'discord.tokenFile' instead");
+		}
+		if (discordConfig == null || StringUtils.isNullOrBlank(discordConfig.getTokenFile())) {
+			throw new IllegalStateException("Missing required configuration 'discord.tokenFile'");
+		}
+		return readSecretFile("Discord token", discordConfig.getTokenFile());
+	}
+
 	private static char[] readMongoPassword(String passwordFile) {
 		if (StringUtils.isNullOrBlank(passwordFile)) {
 			throw new IllegalStateException("Missing required configuration 'mongo.passwordFile' (required when 'mongo.username' is set)");
 		}
+		return readSecretFile("MongoDB password", passwordFile).toCharArray();
+	}
+
+	private static String readSecretFile(String description, String file) {
 		try {
 			// Strip the trailing newline most editors / `echo` add
-			String password = Files.readString(Path.of(passwordFile), StandardCharsets.UTF_8).strip();
-			if (password.isEmpty()) {
-				throw new IllegalStateException(String.format("MongoDB password file '%s' is empty", passwordFile));
+			String secret = Files.readString(Path.of(file), StandardCharsets.UTF_8).strip();
+			if (secret.isEmpty()) {
+				throw new IllegalStateException(String.format("%s file '%s' is empty", description, file));
 			}
-			return password.toCharArray();
+			return secret;
 		} catch (IOException ex) {
-			throw new IllegalStateException(String.format("Failed to read MongoDB password file '%s'", passwordFile), ex);
+			throw new IllegalStateException(String.format("Failed to read %s file '%s'", description, file), ex);
 		}
 	}
 

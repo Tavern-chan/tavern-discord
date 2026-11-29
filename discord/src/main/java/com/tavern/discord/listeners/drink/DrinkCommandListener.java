@@ -11,7 +11,7 @@ public class DrinkCommandListener implements SlashCommandListener {
 
     @Override
     public TavernSlashCommand getCommand(TavernSlashCommandFactory factory) {
-        return factory.simpleNoOptions("drink", "Take a drink");
+        return factory.simple(DrinkCommand.class);
     }
 
     @SlashCommandHandler(command = "drink")

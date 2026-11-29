@@ -3,7 +3,13 @@ package com.tavern.discord.listeners.dice;
 import com.tavern.discord.layer.command.slash.annotations.*;
 import jakarta.annotation.Nullable;
 
-@SlashCommand(name = "expression", description = "Custom roll expression similar to roll20")
+@SlashCommand(
+    name = "expression",
+    description = "Custom roll expression similar to roll20",
+    aliases = {
+        @MessageCommand(alias = "roll", format = {"roll {expression}"})
+    }
+)
 public class ExpressionRollCommand {
     private final String expression;
     private final boolean hidden;

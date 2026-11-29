@@ -10,10 +10,12 @@ One time build with `docker build -t tavern-discord:dev .`
 or watch with `docker compose up --watch`
 
 Compose also starts a MongoDB container (host `mongo`, only reachable from the compose network).
-Its credentials are compose secrets in the git-ignored `secrets/` folder. Create them once:
+The Discord token and the MongoDB credentials are compose secrets in the git-ignored `secrets/` folder. Create them once:
 
 ```bash
 mkdir -p secrets && chmod 700 secrets
+# Paste the bot token from the Discord developer portal; `read -s` keeps it out of the shell history
+read -rs DISCORD_TOKEN && printf '%s' "$DISCORD_TOKEN" > secrets/discord_token && unset DISCORD_TOKEN
 printf 'root' > secrets/mongo_root_username
 openssl rand -base64 32 | tr -d '\n' > secrets/mongo_root_password
 openssl rand -base64 32 | tr -d '\n' > secrets/mongo_tavern_password
@@ -37,7 +39,8 @@ docker compose exec mongo sh -c 'mongosh -u "$(cat /run/secrets/mongo_root_usern
 `./gradlew resolveAndLockAll --write-locks`
 
 # Set up
-Fill out tavern-discord.properties file
+Fill out tavern-discord.properties file. The Discord token is not set there; `discord.tokenFile` points at a file
+containing only the token (`/run/secrets/discord_token` with compose, e.g. `secrets/discord_token` when running on the host)
 
 # Run
 `./gradlew run --args="--config /path/to/tavern-discord.properties"`

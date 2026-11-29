@@ -5,7 +5,13 @@ import com.tavern.domain.model.audio.RepeatOption;
 
 import java.util.Locale;
 
-@SlashCommand(name = "repeat", description = "Repeat the current song or the whole queue")
+@SlashCommand(
+    name = "repeat",
+    description = "Repeat the current song or the whole queue",
+    aliases = {
+        @MessageCommand(alias = "repeat", format = "repeat {mode}")
+    }
+)
 public class RepeatCommand {
     static final String MODE_OPTION = "mode";
 

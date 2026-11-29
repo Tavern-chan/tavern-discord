@@ -7,10 +7,7 @@ import java.util.Objects;
 
 @SlashCommand(
     name = "dice",
-    description = "Roll a dice. Default: 1d6",
-    aliases = {
-        @MessageCommand(alias = "roll", format = {"roll {count}d{sides}", "roll {count} {sides}"})
-    }
+    description = "Roll a dice. Default: 1d6"
 )
 public class DiceRollCommand {
     private final int count;

@@ -1,5 +1,6 @@
 package com.tavern.discord.layer.command.message
 
+import com.tavern.discord.layer.command.slash.annotations.MessageCommand
 import spock.lang.Specification
 
 class MessageCommandFormatTest extends Specification {
@@ -60,6 +61,32 @@ class MessageCommandFormatTest extends Specification {
         MessageCommandFormat.parse("roll", "roll {count}d{sides}").placeholders == ["count", "sides"]
     }
 
+    def "of parses every format in declaration order"() {
+        when:
+        def formats = MessageCommandFormat.of(MultiFormatCommand.getAnnotation(MessageCommand))
+
+        then:
+        formats*.getFormat() == ["roll {count}d{sides}", "roll {count} {sides}"]
+        formats.find { it.match(message).isPresent() }?.match(message) == Optional.of(expected)
+
+        where:
+        message       || expected
+        "roll 2d6"    || [count: "2", sides: "6"]
+        "roll 2 6"    || [count: "2", sides: "6"]
+        "roll 3d 20"  || [count: "3", sides: "20"]
+    }
+
+    def "of rejects missing and duplicate formats"() {
+        when:
+        MessageCommandFormat.of(commandClass.getAnnotation(MessageCommand))
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        commandClass << [NoFormatCommand, DuplicateFormatCommand]
+    }
+
     def "parse rejects invalid formats"() {
         when:
         MessageCommandFormat.parse(alias, pattern)
@@ -76,5 +103,17 @@ class MessageCommandFormatTest extends Specification {
         "play"     | "play {a}{b}"
         "play"     | "play {song} {song}"
         "play"     | "play {song"
+    }
+
+    @MessageCommand(alias = "roll", format = ["roll {count}d{sides}", "roll {count} {sides}"])
+    static class MultiFormatCommand {
+    }
+
+    @MessageCommand(alias = "roll", format = [])
+    static class NoFormatCommand {
+    }
+
+    @MessageCommand(alias = "roll", format = ["roll {count}d{sides}", "ROLL {count}d{sides}"])
+    static class DuplicateFormatCommand {
     }
 }

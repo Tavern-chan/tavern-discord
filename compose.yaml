@@ -4,8 +4,9 @@ services:
     image: tavern:latest
     volumes:
       - ./tavern-discord.properties:/app/tavern-discord.properties:ro
-    # Mounted at /run/secrets/mongo_tavern_password, referenced by `mongo.passwordFile`
+    # Mounted at /run/secrets/<name>, referenced by `discord.tokenFile` and `mongo.passwordFile`
     secrets:
+      - discord_token
       - mongo_tavern_password
     depends_on:
       mongo:
@@ -49,6 +50,8 @@ services:
 
 # Git-ignored files, see README.md
 secrets:
+  discord_token:
+    file: ./secrets/discord_token
   mongo_root_username:
     file: ./secrets/mongo_root_username
   mongo_root_password:

@@ -7,12 +7,11 @@ public class PopPopCommandListener implements SlashCommandListener {
 
     @Override
     public TavernSlashCommand getCommand(TavernSlashCommandFactory factory) {
-        return factory.simpleNoOptions("poppop", "Pop pop!");
+        return factory.simple(PopPopCommand.class);
     }
 
     @SlashCommandHandler(command = "poppop")
     public String handle() {
         return " Pop pop!";
     }
-
 }
