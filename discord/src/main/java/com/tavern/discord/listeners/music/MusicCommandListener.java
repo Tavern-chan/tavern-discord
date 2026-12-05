@@ -12,8 +12,10 @@ import com.tavern.domain.model.guild.GuildId;
 import com.tavern.domain.model.guild.GuildService;
 import net.dv8tion.jda.api.entities.GuildVoiceState;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.middleman.AudioChannel;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
+import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 
@@ -28,6 +30,9 @@ public class MusicCommandListener implements SlashCommandListener {
     private static final XLogger logger = XLoggerFactory.getXLogger(MusicCommandListener.class);
 
     static final String COMMAND = "music";
+    static final String SHUFFLE_TOGGLE = "shuffle-toggle";
+    static final String REPEAT_TOGGLE = "repeat-toggle";
+    static final String PAUSE_TOGGLE = "pause-toggle";
     private static final Pattern URL_PATTERN = Pattern.compile("^https?://\\S+$", Pattern.CASE_INSENSITIVE);
     private static final int MAX_LISTED_SONGS = 10;
     private static final String NOTHING_PLAYING = "Nothing is playing";
@@ -54,6 +59,10 @@ public class MusicCommandListener implements SlashCommandListener {
             .addSubCommand(ClearCommand.class)
             .addSubCommand(QueueCommand.class)
             .addSubCommand(StopCommand.class)
+            .addSubCommand(NowPlayingCommand.class)
+            .addSimpleSubCommand(SHUFFLE_TOGGLE, "Toggle Shuffle Mode")
+            .addSimpleSubCommand(REPEAT_TOGGLE, "Toggle Repeat Mode")
+            .addSimpleSubCommand(PAUSE_TOGGLE, "Pause or resume the current song")
             .build();
     }
 
@@ -157,6 +166,48 @@ public class MusicCommandListener implements SlashCommandListener {
         });
     }
 
+    @SlashCommandHandler(command = COMMAND, subCommand = "now-playing")
+    public void nowPlaying() {
+        Optional<MessageEmbed> playing = guildService.getAudioPlayer(guildId)
+            .flatMap(GuildAudioPlayer::nowPlaying)
+            .map(SongEmbedFactory::sendPlaying);
+
+        MessageCreateBuilder message = new MessageCreateBuilder()
+            .setEmbeds(playing.orElseGet(SongEmbedFactory::none));
+        if (playing.isPresent()) {
+            message.setComponents(SongEmbedFactory.getMusicButtons());
+        }
+        context.reply(message.build());
+    }
+
+    @SlashCommandHandler(command = COMMAND, subCommand = SHUFFLE_TOGGLE)
+    public String shuffleToggle() {
+        return withPlayer(player -> {
+            player.toggleShuffleMode();
+            return "Shuffle: " + player.getShuffleMode().name().toLowerCase(Locale.ROOT);
+        });
+    }
+
+    @SlashCommandHandler(command = COMMAND, subCommand = REPEAT_TOGGLE)
+    public String repeatToggle() {
+        return withPlayer(player -> {
+            player.nextRepeatMode();
+            return "Repeat: " + player.getRepeatMode().name().toLowerCase(Locale.ROOT);
+        });
+    }
+
+    @SlashCommandHandler(command = COMMAND, subCommand = PAUSE_TOGGLE)
+    public String pauseToggle() {
+        return withPlayer(player -> {
+            if (player.isPaused()) {
+                player.resume();
+                return "Resumed";
+            }
+            player.pause();
+            return "Paused";
+        });
+    }
+
     private void play(String query, boolean now) {
         Optional<AudioChannel> channel = Optional.ofNullable(context.getMember())
             .map(Member::getVoiceState)
@@ -201,7 +252,7 @@ public class MusicCommandListener implements SlashCommandListener {
     }
 
     static String format(SongMetadata song) {
-        String length = song.isStream() ? "live" : formatDuration(Duration.ofMillis(song.getLength()));
+        String length = song.isStream() ? "live" : formatDuration(song.getDuration());
         return "**%s** by %s (%s)".formatted(song.getTitle(), song.getArtist(), length);
     }
 

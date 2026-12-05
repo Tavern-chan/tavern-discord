@@ -120,6 +120,10 @@ public class LavaTrackScheduler extends AudioEventAdapter {
         }
     }
 
+    public ShuffleOption getShuffle() {
+        return continuousShuffle ? ShuffleOption.CONTINUOUS : ShuffleOption.OFF;
+    }
+
     public void repeat(RepeatOption option) {
         this.repeat = Objects.requireNonNull(option);
     }

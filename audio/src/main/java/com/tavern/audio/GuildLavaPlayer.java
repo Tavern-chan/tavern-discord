@@ -63,6 +63,11 @@ public class GuildLavaPlayer implements GuildAudioPlayer {
     }
 
     @Override
+    public boolean isPaused() {
+        return audioPlayer.isPaused();
+    }
+
+    @Override
     public void skip(int skip) {
         scheduler.skip(skip);
     }
@@ -114,6 +119,33 @@ public class GuildLavaPlayer implements GuildAudioPlayer {
     @Override
     public void shuffle(ShuffleOption shuffleOption) {
         scheduler.shuffle(shuffleOption);
+    }
+
+    @Override
+    public void toggleShuffleMode() {
+        switch (scheduler.getShuffle()) {
+            case OFF -> scheduler.shuffle(ShuffleOption.CONTINUOUS);
+            case CONTINUOUS -> scheduler.shuffle(ShuffleOption.OFF);
+        }
+    }
+
+    @Override
+    public ShuffleOption getShuffleMode() {
+        return scheduler.getShuffle();
+    }
+
+    @Override
+    public void nextRepeatMode() {
+        switch (scheduler.getRepeat()) {
+            case OFF -> scheduler.repeat(RepeatOption.SINGLE);
+            case SINGLE -> scheduler.repeat(RepeatOption.PLAYLIST);
+            case PLAYLIST -> scheduler.repeat(RepeatOption.OFF);
+        }
+    }
+
+    @Override
+    public RepeatOption getRepeatMode() {
+        return scheduler.getRepeat();
     }
 
     @Override

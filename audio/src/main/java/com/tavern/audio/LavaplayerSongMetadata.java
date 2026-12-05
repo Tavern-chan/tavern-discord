@@ -4,11 +4,14 @@ import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.tavern.domain.model.audio.song.SongMetadata;
 
+import java.time.Duration;
+
 public record LavaplayerSongMetadata(
     String id,
     String title,
     String artist,
     long length,
+    long position,
     boolean stream,
     String uri,
     String artworkUrl
@@ -16,7 +19,7 @@ public record LavaplayerSongMetadata(
 
     public static LavaplayerSongMetadata of(AudioTrack track) {
         AudioTrackInfo info = track.getInfo();
-        return new LavaplayerSongMetadata(info.identifier, info.title, info.author, info.length, info.isStream, info.uri, info.artworkUrl);
+        return new LavaplayerSongMetadata(info.identifier, info.title, info.author, info.length, track.getPosition(), info.isStream, info.uri, info.artworkUrl);
     }
 
     @Override
@@ -35,8 +38,8 @@ public record LavaplayerSongMetadata(
     }
 
     @Override
-    public long getLength() {
-        return length;
+    public Duration getDuration() {
+        return Duration.ofMillis(length);
     }
 
     @Override
@@ -52,5 +55,10 @@ public record LavaplayerSongMetadata(
     @Override
     public String getArtworkUrl() {
         return artworkUrl;
+    }
+
+    @Override
+    public Duration getCurrentTime() {
+        return Duration.ofMillis(position);
     }
 }

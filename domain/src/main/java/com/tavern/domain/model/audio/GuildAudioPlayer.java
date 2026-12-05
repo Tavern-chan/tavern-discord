@@ -14,6 +14,7 @@ public interface GuildAudioPlayer {
     void stop();
     void pause();
     void resume();
+    boolean isPaused();
     default void skip() {
         skip(1);
     }
@@ -37,6 +38,9 @@ public interface GuildAudioPlayer {
     void weave(Song song);
     void playMode(String category);
     void shuffle(ShuffleOption shuffleOption);
+    void toggleShuffleMode();
+    ShuffleOption getShuffleMode();
     void repeat(RepeatOption repeatOption);
-
+    void nextRepeatMode();
+    RepeatOption getRepeatMode();
 }

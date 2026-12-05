@@ -18,6 +18,7 @@ import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
+import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
@@ -35,7 +36,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Routes slash commands, and messages starting with the command prefix (message commands), to their listeners
+ * Routes slash commands, messages starting with the command prefix (message commands), and clicks on buttons whose ID
+ * is a {@link CommandId} (e.g. {@code music:pause}), to their listeners
  */
 class SlashCommandListenerAdapter extends ListenerAdapter {
     private static final XLogger logger = XLoggerFactory.getXLogger(SlashCommandListenerAdapter.class);
@@ -107,6 +109,45 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
             context -> context.add(SlashCommandInteractionEvent.class, () -> event),
             (option, parameter) -> event.getOption(option.name(), optionTypeConverter.get(OptionMapping.class, parameter.getType()).function())
         );
+    }
+
+    @Override
+    public void onButtonInteraction(ButtonInteractionEvent event) {
+        String componentId = event.getComponentId();
+        CommandId commandId;
+        try {
+            commandId = CommandId.parse(componentId);
+        } catch (IllegalArgumentException ex) {
+            logger.trace("Ignoring button with unknown id: {}", componentId);
+            return;
+        }
+
+        TavernSlashCommand command = commandCache.getCommand(commandId.command());
+        if (null == command || !command.isValid(commandId)) {
+            // Could be a button handled elsewhere, so don't reply
+            logger.trace("Ignoring button for unknown command: {}", componentId);
+            return;
+        }
+
+        ButtonCommandContext commandContext = new ButtonCommandContext(event);
+        if (null == event.getGuild()) {
+            logger.trace("Ignoring non-guild button interaction: {}", componentId);
+            commandContext.reply(GUILD_ONLY);
+            return;
+        }
+
+        try {
+            execute(
+                commandId,
+                command,
+                commandContext,
+                context -> context.add(ButtonInteractionEvent.class, () -> event),
+                // Buttons carry no options, so commands get their defaults
+                (option, parameter) -> null
+            );
+        } finally {
+            commandContext.acknowledgeIfUnanswered();
+        }
     }
 
     @Override

@@ -17,6 +17,7 @@ import com.tavern.discord.listeners.music.ClearCommand
 import com.tavern.discord.listeners.music.PlayCommand
 import com.tavern.discord.listeners.music.QueueCommand
 import com.tavern.discord.listeners.music.ResumeCommand
+import com.tavern.discord.listeners.music.SongEmbedFactory
 import com.tavern.discord.listeners.music.StopCommand
 import com.tavern.utilities.convert.TypeConverterRegistries
 import spock.lang.Specification
@@ -116,6 +117,39 @@ class TavernSlashCommandCacheTest extends Specification {
         message << ["poppop", "POPPOP"]
     }
 
+    def "music buttons run their /music subcommands"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [MusicCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        when:
+        def commandIds = SongEmbedFactory.getMusicButtons().getButtons()*.getCustomId().collect { CommandId.parse(it) }
+
+        then:
+        commandIds == [
+            new CommandId("music", null, "shuffle-toggle"),
+            new CommandId("music", null, "repeat-toggle"),
+            new CommandId("music", null, "pause-toggle"),
+            new CommandId("music", null, "skip")
+        ]
+        commandIds.every { cache.getCommand(it.command()).isValid(it) && null != cache.createListener(it) }
+    }
+
+    def "command id '#id' parses"() {
+        expect:
+        CommandId.parse(id) == commandId
+        CommandId.parse(id).toString() == id
+
+        where:
+        id                    || commandId
+        "poppop"              || new CommandId("poppop", null, null)
+        "music:skip"          || new CommandId("music", null, "skip")
+        "music:queue:remove"  || new CommandId("music", "queue", "remove")
+    }
+
     def "unknown aliases have no message commands"() {
         given:
         def cache = new TavernSlashCommandCache(
@@ -141,13 +175,15 @@ class TavernSlashCommandCacheTest extends Specification {
 
         then:
         cache.getAllMessageCommands()*.format()*.getFormat() == [
-            "clear", "p {song}", "pause", "play {song}", "pn {song}", "poppop", "pp", "queue", "repeat {mode}",
+            "clear", "nowplaying", "np", "p {song}", "pause", "play {song}", "pn {song}", "poppop", "pp", "queue", "repeat {mode}",
             "resume", "roll {expression}", "shuffle", "shuffle {mode}", "skip", "skip {count}", "stop"
         ]
         help == """# Message Commands
 
 ## music
 `\$clear`: Clear the queue
+`\$nowplaying`: Get the current song
+`\$np`: Get the current song
 `\$p {song}`: Add a song to the end of the queue
 `\$pause`: Pause the current song
 `\$play {song}`: Add a song to the end of the queue
