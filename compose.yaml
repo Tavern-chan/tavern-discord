@@ -20,6 +20,9 @@ services:
             - .gradle/
             - logs/
             - secrets/
+            - .git/
+            - .idea/
+            - .junie/
 
   # Only reachable from other services on the compose network (as host `mongo`); no host port is published
   mongo:

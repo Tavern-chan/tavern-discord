@@ -4,9 +4,12 @@ import jakarta.annotation.Nullable;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
+
+import java.util.Optional;
 
 /**
  * Source independent context of a command invocation, either a slash command or a message command.
@@ -24,6 +27,10 @@ public interface CommandContext {
     Guild getGuild();
 
     MessageChannel getChannel();
+
+    default Optional<Message> getSourceMessage() {
+        return Optional.empty();
+    }
 
     /**
      * @return Whether this command was invoked via a message (prefix + alias) instead of a slash command

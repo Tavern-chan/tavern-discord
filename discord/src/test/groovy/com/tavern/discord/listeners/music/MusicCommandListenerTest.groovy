@@ -1,0 +1,149 @@
+package com.tavern.discord.listeners.music
+
+import com.tavern.discord.layer.command.CommandContext
+import com.tavern.domain.model.audio.GuildAudioPlayer
+import com.tavern.domain.model.audio.PlaybackModes
+import com.tavern.domain.model.audio.RepeatOption
+import com.tavern.domain.model.audio.ShuffleOption
+import com.tavern.domain.model.discord.UserId
+import com.tavern.domain.model.guild.GuildId
+import com.tavern.domain.model.guild.GuildService
+import com.tavern.domain.model.guild.GuildServiceCache
+import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.entities.Message
+import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel
+import net.dv8tion.jda.api.requests.restaction.MessageEditAction
+import spock.lang.Specification
+
+import java.util.Collection
+import java.util.Optional
+import java.util.function.Consumer
+
+class MusicCommandListenerTest extends Specification {
+    private static final String CHANNEL_ID = "channel"
+    private static final GuildId GUILD_ID = new GuildId("guild")
+
+    CommandContext context = Mock()
+    MusicCommandListener listener = new MusicCommandListener()
+    Optional<Message> sourceMessage = Optional.empty()
+
+    def setup() {
+        usePlayer(null)
+        setField("context", context)
+        setField("guildId", GUILD_ID)
+        context.getSourceMessage() >> { sourceMessage }
+    }
+
+    def "repeat commands retain their existing response while applying the selected mode"() {
+        given:
+        GuildAudioPlayer player = Mock()
+        usePlayer(player)
+        player.getPlaybackModes() >> new PlaybackModes(RepeatOption.SINGLE, ShuffleOption.OFF, 1)
+        player.getSongStartListener() >> Optional.empty()
+
+        when:
+        String response = listener.handle(new RepeatCommand("single"))
+
+        then:
+        1 * player.repeat(RepeatOption.SINGLE)
+        response == "Repeating the current song"
+    }
+
+    def "one-time shuffle preserves the existing response and playback snapshot"() {
+        given:
+        GuildAudioPlayer player = Mock()
+        PlaybackModes unchanged = new PlaybackModes(RepeatOption.OFF, ShuffleOption.OFF, 0)
+        usePlayer(player)
+        player.getPlaybackModes() >> unchanged
+        player.getSongStartListener() >> Optional.empty()
+
+        when:
+        String response = listener.handle(new ShuffleCommand(null))
+
+        then:
+        1 * player.shuffle(ShuffleOption.ONCE)
+        1 * player.getPlaybackModes() >> unchanged
+        response == "Shuffled the queue"
+    }
+
+    def "a button mode change refreshes its originating manual card"() {
+        given:
+        JDA jda = Mock()
+        GuildMessageChannel channel = Mock()
+        MessageEditAction editAction = Mock()
+        Message message = Mock()
+        message.getId() >> "manual-card"
+        message.getChannelId() >> CHANNEL_ID
+        jda.getChannelById(GuildMessageChannel.class, CHANNEL_ID) >> channel
+        channel.editMessageComponentsById("manual-card", _ as Collection) >> editAction
+        editAction.queue(_ as Consumer<Message>, _ as Consumer<Throwable>) >> {}
+
+        NowPlayingAnnouncer announcer = new NowPlayingAnnouncer(jda, CHANNEL_ID)
+        GuildAudioPlayer player = Mock()
+        usePlayer(player)
+        player.getPlaybackModes() >> new PlaybackModes(RepeatOption.SINGLE, ShuffleOption.OFF, 1)
+        player.getSongStartListener() >> Optional.of(announcer)
+        player.getRepeatMode() >> RepeatOption.SINGLE
+        sourceMessage = Optional.of(message)
+
+        when:
+        String response = listener.repeatToggle()
+
+        then:
+        1 * player.nextRepeatMode()
+        response == "Repeat: single"
+        1 * channel.editMessageComponentsById("manual-card", { Collection components ->
+            components.first().getButtons()[1].getEmoji().getFormatted() == "🔂"
+        }) >> editAction
+    }
+
+    def "a play/pause click resumes a paused song and shows the pause icon on its card"() {
+        given:
+        JDA jda = Mock()
+        GuildMessageChannel channel = Mock()
+        MessageEditAction editAction = Mock()
+        Message message = Mock()
+        message.getId() >> "manual-card"
+        message.getChannelId() >> CHANNEL_ID
+        jda.getChannelById(GuildMessageChannel.class, CHANNEL_ID) >> channel
+        editAction.queue(_ as Consumer<Message>, _ as Consumer<Throwable>) >> {}
+
+        NowPlayingAnnouncer announcer = new NowPlayingAnnouncer(jda, CHANNEL_ID)
+        GuildAudioPlayer player = Mock()
+        usePlayer(player)
+        player.isPaused() >> true
+        player.getPlaybackModes() >> new PlaybackModes(RepeatOption.OFF, ShuffleOption.OFF, false, 1)
+        player.getSongStartListener() >> Optional.of(announcer)
+        sourceMessage = Optional.of(message)
+
+        when:
+        String response = listener.pauseToggle()
+
+        then:
+        1 * player.resume()
+        0 * player.pause()
+        response == "Resumed"
+        1 * channel.editMessageComponentsById("manual-card", { Collection components ->
+            components.first().getButtons()[2].getEmoji().getFormatted() == "⏸️"
+        }) >> editAction
+    }
+
+    def "missing players keep the existing mode command response"() {
+        expect:
+        listener.repeatToggle() == "Nothing is playing"
+    }
+
+    private void usePlayer(GuildAudioPlayer player) {
+        def cache = new GuildServiceCache<GuildAudioPlayer>({ id, user -> player })
+        if (null != player) {
+            cache.getOrCreate(GUILD_ID, new UserId("user"))
+        }
+        setField("guildService", new GuildService(null, null, cache))
+    }
+
+    private void setField(String name, Object value) {
+        def field = MusicCommandListener.getDeclaredField(name)
+        field.accessible = true
+        field.set(listener, value)
+    }
+}

@@ -8,11 +8,14 @@ import com.tavern.domain.model.audio.song.*;
 import com.tavern.domain.model.discord.DiscordInterface;
 import com.tavern.domain.model.discord.VoiceChannelId;
 import com.tavern.domain.model.guild.GuildId;
+import jakarta.annotation.Nullable;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Random;
+import java.util.function.Consumer;
 
 public class GuildLavaPlayer implements GuildAudioPlayer {
     private static final XLogger logger = XLoggerFactory.getXLogger(GuildLavaPlayer.class);
@@ -24,12 +27,14 @@ public class GuildLavaPlayer implements GuildAudioPlayer {
     private final LavaTrackScheduler scheduler;
     private final AudioFrameSource frameSource;
 
+    private volatile Consumer<SongStartEvent> songStartListener;
+
     public GuildLavaPlayer(DiscordInterface discordInterface, GuildId guildId, AudioPlayerManager audioPlayerManager) {
         this.discordInterface = discordInterface;
         this.guildId = guildId;
         this.audioPlayerManager = audioPlayerManager;
         this.audioPlayer = audioPlayerManager.createPlayer();
-        this.scheduler = new LavaTrackScheduler(audioPlayer);
+        this.scheduler = new LavaTrackScheduler(audioPlayer, new Random(), this::onNewTrack);
         this.audioPlayer.addListener(scheduler);
         this.frameSource = new LavaplayerFrameSource(audioPlayer);
     }
@@ -60,6 +65,11 @@ public class GuildLavaPlayer implements GuildAudioPlayer {
     @Override
     public void resume() {
         audioPlayer.setPaused(false);
+    }
+
+    @Override
+    public boolean isPaused() {
+        return audioPlayer.isPaused();
     }
 
     @Override
@@ -102,6 +112,21 @@ public class GuildLavaPlayer implements GuildAudioPlayer {
     }
 
     @Override
+    public void setSongStartListener(@Nullable Consumer<SongStartEvent> listener) {
+        this.songStartListener = listener;
+    }
+
+    @Override
+    public Optional<Consumer<SongStartEvent>> getSongStartListener() {
+        return Optional.ofNullable(songStartListener);
+    }
+
+    @Override
+    public PlaybackModes getPlaybackModes() {
+        return scheduler.getPlaybackModes();
+    }
+
+    @Override
     public void weave(Song song) {
         throw new UnsupportedOperationException("Weave isn't supported yet.");
     }
@@ -117,8 +142,35 @@ public class GuildLavaPlayer implements GuildAudioPlayer {
     }
 
     @Override
+    public void toggleShuffleMode() {
+        scheduler.toggleShuffle();
+    }
+
+    @Override
+    public ShuffleOption getShuffleMode() {
+        return scheduler.getShuffle();
+    }
+
+    @Override
+    public void nextRepeatMode() {
+        scheduler.nextRepeat();
+    }
+
+    @Override
+    public RepeatOption getRepeatMode() {
+        return scheduler.getRepeat();
+    }
+
+    @Override
     public void repeat(RepeatOption repeatOption) {
         scheduler.repeat(repeatOption);
+    }
+
+    private void onNewTrack(SongStartEvent event) {
+        Consumer<SongStartEvent> listener = songStartListener;
+        if (null != listener) {
+            listener.accept(event);
+        }
     }
 
     private List<AudioTrack> load(Song song) {
