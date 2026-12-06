@@ -5,8 +5,9 @@ WORKDIR /home/gradle/src
 # Copy the project, including its Gradle wrapper and build logic
 COPY . .
 
-# Build the application jar
-RUN ./gradlew --no-daemon :app:jar
+# Build the application jar. The Gradle home (wrapper distribution and dependencies) is a BuildKit cache mount, so
+# rebuilds (e.g. `docker compose up --watch`) don't download everything from Maven Central again and get rate limited
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon :app:jar
 
 # Runtime stage
 FROM eclipse-temurin:25-jre

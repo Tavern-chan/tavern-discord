@@ -1,10 +1,14 @@
 package com.tavern.discord.listeners.music;
 
 import com.tavern.discord.layer.command.CommandId;
+import com.tavern.domain.model.audio.PlaybackModes;
+import com.tavern.domain.model.audio.RepeatOption;
+import com.tavern.domain.model.audio.ShuffleOption;
 import com.tavern.domain.model.audio.song.SongMetadata;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
+import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
@@ -41,12 +45,27 @@ public final class SongEmbedFactory {
     /**
      * Each button's ID is the {@link CommandId} of the {@code /music} subcommand it runs when clicked
      */
-    public static ActionRow getMusicButtons() {
+    public static ActionRow getMusicButtons(PlaybackModes modes) {
+        Button shuffle = ShuffleOption.CONTINUOUS == modes.shuffle()
+            ? Button.primary(musicButtonId(MusicCommandListener.SHUFFLE_TOGGLE), Emoji.fromUnicode("🔀"))
+            : Button.secondary(musicButtonId(MusicCommandListener.SHUFFLE_TOGGLE), Emoji.fromUnicode("🔀"));
+        Button repeat = switch (modes.repeat()) {
+            case SINGLE -> Button.primary(musicButtonId(MusicCommandListener.REPEAT_TOGGLE), Emoji.fromUnicode("🔂"));
+            case PLAYLIST -> Button.primary(musicButtonId(MusicCommandListener.REPEAT_TOGGLE), Emoji.fromUnicode("🔁"));
+            case OFF -> Button.secondary(musicButtonId(MusicCommandListener.REPEAT_TOGGLE), Emoji.fromUnicode("🔁"));
+        };
+
+        // Shows the action a click performs: play while paused, pause while playing
+        Button playPause = Button.primary(
+            musicButtonId(MusicCommandListener.PAUSE_TOGGLE),
+            Emoji.fromUnicode(modes.paused() ? "▶️" : "⏸️")
+        );
+
         return ActionRow.of(
-                Button.primary(musicButtonId(MusicCommandListener.SHUFFLE_TOGGLE), "Shuffle"),
-                Button.primary(musicButtonId(MusicCommandListener.REPEAT_TOGGLE), "Repeat"),
-                Button.primary(musicButtonId(MusicCommandListener.PAUSE_TOGGLE), "Play/Pause"),
-                Button.primary(musicButtonId("skip"), "Skip")
+                shuffle,
+                repeat,
+                playPause,
+                Button.primary(musicButtonId("skip"), Emoji.fromUnicode("⏭️"))
         );
     }
 

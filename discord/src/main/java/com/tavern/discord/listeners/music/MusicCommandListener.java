@@ -5,6 +5,7 @@ import com.tavern.discord.layer.command.CommandContext;
 import com.tavern.discord.layer.command.slash.*;
 import com.tavern.discord.layer.command.slash.annotations.SlashCommandHandler;
 import com.tavern.domain.model.audio.GuildAudioPlayer;
+import com.tavern.domain.model.audio.PlaybackModes;
 import com.tavern.domain.model.audio.song.*;
 import com.tavern.domain.model.discord.UserId;
 import com.tavern.domain.model.discord.VoiceChannelId;
@@ -80,6 +81,7 @@ public class MusicCommandListener implements SlashCommandListener {
     public String pause() {
         return withPlayer(player -> {
             player.pause();
+            refreshPlaybackCards(player);
             return "Paused";
         });
     }
@@ -88,6 +90,7 @@ public class MusicCommandListener implements SlashCommandListener {
     public String resume() {
         return withPlayer(player -> {
             player.resume();
+            refreshPlaybackCards(player);
             return "Resumed";
         });
     }
@@ -108,6 +111,7 @@ public class MusicCommandListener implements SlashCommandListener {
     public String handle(RepeatCommand command) {
         return withPlayer(player -> {
             player.repeat(command.getMode());
+            refreshPlaybackCards(player);
             return switch (command.getMode()) {
                 case SINGLE -> "Repeating the current song";
                 case PLAYLIST -> "Repeating the queue";
@@ -120,6 +124,7 @@ public class MusicCommandListener implements SlashCommandListener {
     public String handle(ShuffleCommand command) {
         return withPlayer(player -> {
             player.shuffle(command.getMode());
+            refreshPlaybackCards(player);
             return switch (command.getMode()) {
                 case ONCE -> "Shuffled the queue";
                 case CONTINUOUS -> "Continuous shuffle enabled";
@@ -168,15 +173,18 @@ public class MusicCommandListener implements SlashCommandListener {
 
     @SlashCommandHandler(command = COMMAND, subCommand = "now-playing")
     public void nowPlaying() {
-        Optional<MessageEmbed> playing = guildService.getAudioPlayer(guildId)
+        Optional<GuildAudioPlayer> player = guildService.getAudioPlayer(guildId);
+        Optional<MessageEmbed> playing = player
             .flatMap(GuildAudioPlayer::nowPlaying)
             .map(SongEmbedFactory::sendPlaying);
 
         MessageCreateBuilder message = new MessageCreateBuilder()
             .setEmbeds(playing.orElseGet(SongEmbedFactory::none));
         if (playing.isPresent()) {
-            message.setComponents(SongEmbedFactory.getMusicButtons());
+            PlaybackModes modes = player.map(GuildAudioPlayer::getPlaybackModes).orElseThrow();
+            message.setComponents(SongEmbedFactory.getMusicButtons(modes));
         }
+
         context.reply(message.build());
     }
 
@@ -184,6 +192,7 @@ public class MusicCommandListener implements SlashCommandListener {
     public String shuffleToggle() {
         return withPlayer(player -> {
             player.toggleShuffleMode();
+            refreshPlaybackCards(player);
             return "Shuffle: " + player.getShuffleMode().name().toLowerCase(Locale.ROOT);
         });
     }
@@ -192,6 +201,7 @@ public class MusicCommandListener implements SlashCommandListener {
     public String repeatToggle() {
         return withPlayer(player -> {
             player.nextRepeatMode();
+            refreshPlaybackCards(player);
             return "Repeat: " + player.getRepeatMode().name().toLowerCase(Locale.ROOT);
         });
     }
@@ -199,12 +209,14 @@ public class MusicCommandListener implements SlashCommandListener {
     @SlashCommandHandler(command = COMMAND, subCommand = PAUSE_TOGGLE)
     public String pauseToggle() {
         return withPlayer(player -> {
-            if (player.isPaused()) {
+            boolean resume = player.isPaused();
+            if (resume) {
                 player.resume();
-                return "Resumed";
+            } else {
+                player.pause();
             }
-            player.pause();
-            return "Paused";
+            refreshPlaybackCards(player);
+            return resume ? "Resumed" : "Paused";
         });
     }
 
@@ -222,6 +234,7 @@ public class MusicCommandListener implements SlashCommandListener {
         try {
             GuildAudioPlayer player = guildService.getOrCreateAudioPlayer(guildId, new UserId(context.getUser().getId()));
             player.join(new VoiceChannelId(channel.get().getId()));
+            announceInThisChannel(player);
 
             List<SongMetadata> songs = now ? player.playNow(toSong(query)) : player.play(toSong(query));
             String position = now ? "the start of the queue" : "the queue";
@@ -236,6 +249,29 @@ public class MusicCommandListener implements SlashCommandListener {
             logger.error("Failed to play '{}'", query, ex);
             context.reply("Failed to play '%s'".formatted(query));
         }
+    }
+
+    /**
+     * Post the cards of the following songs to this channel. Reuses the player's announcer, so the previous card still
+     * gets its buttons removed. Must run before the song is queued, since the first song starts right away.
+     */
+    private void announceInThisChannel(GuildAudioPlayer player) {
+        String channelId = context.getChannel().getId();
+        player.getSongStartListener()
+            .filter(NowPlayingAnnouncer.class::isInstance)
+            .map(NowPlayingAnnouncer.class::cast)
+            .ifPresentOrElse(
+                announcer -> announcer.setChannel(channelId),
+                () -> player.setSongStartListener(new NowPlayingAnnouncer(context.getJDA(), channelId))
+            );
+    }
+
+    private void refreshPlaybackCards(GuildAudioPlayer player) {
+        PlaybackModes modes = player.getPlaybackModes();
+        player.getSongStartListener()
+            .filter(NowPlayingAnnouncer.class::isInstance)
+            .map(NowPlayingAnnouncer.class::cast)
+            .ifPresent(announcer -> announcer.updatePlaybackModes(modes, context.getSourceMessage().orElse(null)));
     }
 
     private String withPlayer(Function<GuildAudioPlayer, String> action) {

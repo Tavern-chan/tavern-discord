@@ -19,6 +19,9 @@ import com.tavern.discord.listeners.music.QueueCommand
 import com.tavern.discord.listeners.music.ResumeCommand
 import com.tavern.discord.listeners.music.SongEmbedFactory
 import com.tavern.discord.listeners.music.StopCommand
+import com.tavern.domain.model.audio.PlaybackModes
+import com.tavern.domain.model.audio.RepeatOption
+import com.tavern.domain.model.audio.ShuffleOption
 import com.tavern.utilities.convert.TypeConverterRegistries
 import spock.lang.Specification
 
@@ -126,7 +129,9 @@ class TavernSlashCommandCacheTest extends Specification {
         )
 
         when:
-        def commandIds = SongEmbedFactory.getMusicButtons().getButtons()*.getCustomId().collect { CommandId.parse(it) }
+        def commandIds = SongEmbedFactory.getMusicButtons(
+            new PlaybackModes(RepeatOption.OFF, ShuffleOption.OFF, 0)
+        ).getButtons()*.getCustomId().collect { CommandId.parse(it) }
 
         then:
         commandIds == [

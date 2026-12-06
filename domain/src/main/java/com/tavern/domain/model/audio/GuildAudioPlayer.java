@@ -3,9 +3,11 @@ package com.tavern.domain.model.audio;
 import com.tavern.domain.model.audio.song.Song;
 import com.tavern.domain.model.audio.song.SongMetadata;
 import com.tavern.domain.model.discord.VoiceChannelId;
+import jakarta.annotation.Nullable;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 public interface GuildAudioPlayer {
     void join(VoiceChannelId channelId);
@@ -34,6 +36,14 @@ public interface GuildAudioPlayer {
     List<SongMetadata> playNow(Song song);
     Optional<SongMetadata> nowPlaying();
     List<SongMetadata> getQueue();
+
+    /**
+     * Called when a different song starts playing (not on repeat-single restarts). Replaces any previous listener.
+     * Runs on the audio player's thread, so it must not block.
+     */
+    void setSongStartListener(@Nullable Consumer<SongStartEvent> listener);
+    Optional<Consumer<SongStartEvent>> getSongStartListener();
+    PlaybackModes getPlaybackModes();
 
     void weave(Song song);
     void playMode(String category);

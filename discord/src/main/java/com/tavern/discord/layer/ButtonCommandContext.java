@@ -5,11 +5,14 @@ import jakarta.annotation.Nullable;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import net.dv8tion.jda.api.utils.messages.MessageEditData;
+
+import java.util.Optional;
 
 /**
  * Context of a command run by clicking a button whose ID is a {@link com.tavern.discord.layer.command.CommandId}.
@@ -49,6 +52,11 @@ final class ButtonCommandContext implements CommandContext {
     @Override
     public MessageChannel getChannel() {
         return event.getChannel();
+    }
+
+    @Override
+    public Optional<Message> getSourceMessage() {
+        return Optional.of(event.getMessage());
     }
 
     @Override
