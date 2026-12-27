@@ -22,6 +22,10 @@ dependencies {
     implementation libs.bundles.jackson
     implementation libs.joptSimple
     implementation libs.mongodb.driver.sync
+    // ProcessLifecycle shuts log4j down after logging shutdown events
+    implementation libs.log4j.api
+
+    testImplementation libs.bundles.spock
 
     runtimeOnly libs.bundles.log4j
     // libdave natives required by jdave-api (used in :discord)

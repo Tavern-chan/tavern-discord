@@ -10,6 +10,9 @@ import com.mongodb.client.MongoDatabase;
 import com.tavern.app.config.TavernConfig;
 import com.tavern.app.config.TavernDiscordConfig;
 import com.tavern.app.config.TavernMongoConfig;
+import com.tavern.app.lifecycle.LifecycleStatusFile;
+import com.tavern.app.lifecycle.MongoLifecycleListener;
+import com.tavern.app.lifecycle.ProcessLifecycle;
 import com.tavern.audio.GuildLavaPlayer;
 import com.tavern.audio.GuildLavaPlayerFactory;
 import com.tavern.discord.layer.*;
@@ -58,6 +61,18 @@ public class App {
 			}
 		}
 
+		// Current lifecycle state as JSON, used by the docker compose health check
+		LifecycleStatusFile.start(LifecycleStatusFile.DEFAULT_PATH, LifecycleStatusFile.DEFAULT_HEARTBEAT);
+		ProcessLifecycle process = ProcessLifecycle.start(AppConstants.VERSION);
+		try {
+			start(process, configSpec, args, pArgs);
+		} catch (RuntimeException ex) {
+			process.startFailed(ex);
+			System.exit(1);
+		}
+	}
+
+	private static void start(ProcessLifecycle process, OptionSpec<String> configSpec, OptionSet args, String[] pArgs) {
 		logger.info("Initializing Tavern v{}", AppConstants.VERSION);
         logger.debug("Running with arguments: {}", Arrays.toString(pArgs));
 
@@ -71,7 +86,7 @@ public class App {
 
         logger.info("Initializing application context");
 		DiscordInterfaceImpl discordInterface = new DiscordInterfaceImpl();
-        GenericApplicationContext applicationContext = new GenericApplicationContext();
+        GenericApplicationContext applicationContext = process.closeOnShutdown("spring", new GenericApplicationContext());
         applicationContext.registerBean(TavernMetadata.class, () -> new TavernMetadata(AppConstants.VERSION));
         applicationContext.registerBean(TavernConfig.class, () -> config);
         applicationContext.registerBean(DiceFactory.class, DiceFactory::new);
@@ -79,7 +94,13 @@ public class App {
 		logger.info("Initializing MongoDB client");
 		MongoClient mongoClient = createMongoClient(config.getMongo());
 		MongoDatabase mongoDatabase = mongoClient.getDatabase(config.getMongo().getDatabase());
-		mongoDatabase.runCommand(new Document("ping", 1));
+		try {
+			mongoDatabase.runCommand(new Document("ping", 1));
+		} catch (RuntimeException ex) {
+			MongoLifecycleListener.lifecycle.error("connect_failed", "database", mongoDatabase.getName(), "error", ex.getMessage());
+			mongoClient.close();
+			throw ex;
+		}
 		logger.info("Connected to MongoDB database '{}'", mongoDatabase.getName());
 		// MongoClient is AutoCloseable, so the context closes it on shutdown
 		applicationContext.registerBean(MongoClient.class, () -> mongoClient);
@@ -97,7 +118,7 @@ public class App {
 
         logger.debug("Refreshing and starting application context");
         applicationContext.refresh();
-        applicationContext.registerShutdownHook();
+        // Closed by the ProcessLifecycle shutdown hook instead of registerShutdownHook(), after the Discord client
         applicationContext.start();
 
 		logger.info("Initializing Discord API");
@@ -118,6 +139,7 @@ public class App {
 				MusicCommandListener.class
 			))
 			.build();
+		process.closeOnShutdown("discord", discord);
 		discord.initializeGuilds(
 			guildConfigRepository,
 			guildService.getInitializedGuilds()
@@ -133,6 +155,7 @@ public class App {
 		}
 
 		logger.info("Tavern Initialized");
+		process.started();
     }
 
 	private static MongoClient createMongoClient(TavernMongoConfig mongoConfig) {
@@ -145,7 +168,8 @@ public class App {
 
 		MongoClientSettings.Builder settings = MongoClientSettings.builder()
 			.applyConnectionString(new ConnectionString(mongoConfig.getConnectionString()))
-			.applicationName("tavern");
+			.applicationName("tavern")
+			.applyToClusterSettings(cluster -> cluster.addClusterListener(new MongoLifecycleListener()));
 		if (!StringUtils.isNullOrBlank(mongoConfig.getUsername())) {
 			// Keep the password out of the connection string; it is read from a separate file (e.g. a compose secret)
 			settings.credential(MongoCredential.createCredential(
