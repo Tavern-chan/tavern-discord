@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 public final class GuildService {
+    public static final int MAX_COMMAND_PREFIX_LENGTH = 5;
+
     private final DiscordInterface discordInterface;
     private final GuildConfigRepository guildConfigRepository;
     private final GuildServiceCache<GuildAudioPlayer> audioPlayerCache;
@@ -29,13 +31,49 @@ public final class GuildService {
     }
 
     public Guild get(GuildId guildId) {
-        GuildConfig config = guildConfigRepository.get(guildId).orElseGet(() -> {
+        return new Guild(guildId, getOrCreateConfig(guildId), audioPlayerCache.getIfExists(guildId));
+    }
+
+    private GuildConfig getOrCreateConfig(GuildId guildId) {
+        return guildConfigRepository.get(guildId).orElseGet(() -> {
             GuildConfig newConfig = discordInterface.newGuild(guildId);
             guildConfigRepository.save(newConfig);
             return newConfig;
         });
+    }
 
-        return new Guild(guildId, config, audioPlayerCache.getIfExists(guildId));
+    /**
+     * @return The guild's message command prefix, empty if it uses the default. Never initializes the guild
+     */
+    public Optional<String> getCommandPrefix(GuildId guildId) {
+        return guildConfigRepository.get(guildId).flatMap(GuildConfig::getCommandPrefix);
+    }
+
+    /**
+     * Change the guild's message command prefix
+     * @param prefix 1 to {@value MAX_COMMAND_PREFIX_LENGTH} characters without whitespace or backticks. Surrounding
+     *               whitespace is ignored
+     * @return The stored prefix
+     * @throws GuildConfigException If the prefix is invalid
+     */
+    public String setCommandPrefix(GuildId guildId, String prefix) {
+        String normalized = normalizeCommandPrefix(prefix);
+        guildConfigRepository.save(getOrCreateConfig(guildId).withCommandPrefix(normalized));
+        return normalized;
+    }
+
+    static String normalizeCommandPrefix(String prefix) {
+        String normalized = null == prefix ? "" : prefix.strip();
+        if (normalized.isEmpty()) {
+            throw new GuildConfigException("The prefix can't be empty");
+        }
+        if (normalized.codePointCount(0, normalized.length()) > MAX_COMMAND_PREFIX_LENGTH) {
+            throw new GuildConfigException("The prefix can be at most %d characters".formatted(MAX_COMMAND_PREFIX_LENGTH));
+        }
+        if (normalized.codePoints().anyMatch(c -> Character.isWhitespace(c) || '`' == c)) {
+            throw new GuildConfigException("The prefix can't contain spaces or backticks");
+        }
+        return normalized;
     }
 
     /**

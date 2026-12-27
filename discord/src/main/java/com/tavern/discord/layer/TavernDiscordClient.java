@@ -30,6 +30,7 @@ import org.slf4j.ext.XLoggerFactory;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import static net.dv8tion.jda.api.requests.GatewayIntent.*;
@@ -42,6 +43,7 @@ public final class TavernDiscordClient implements AutoCloseable {
     private final JDA jda;
     private final DiscordInterfaceImpl discordInterface;
     private final String defaultCommandPrefix;
+    private final Function<GuildId, Optional<String>> guildCommandPrefix;
     private final Injectables injectables;
     private final TavernSlashCommandCache slashCommandCache;
     private final TypeConverterRegistry typeConverter;
@@ -49,6 +51,7 @@ public final class TavernDiscordClient implements AutoCloseable {
     private TavernDiscordClient(TavernDiscordClient.Builder builder) {
         this.discordInterface = builder.discordInterface;
         this.defaultCommandPrefix = builder.defaultCommandPrefix;
+        this.guildCommandPrefix = builder.guildCommandPrefix;
         this.injectables = Objects.requireNonNullElseGet(builder.injectables, () -> new Injectables.Builder().build());
 
         // Internal type conversions
@@ -115,7 +118,7 @@ public final class TavernDiscordClient implements AutoCloseable {
             .disableCache(CacheFlag.EMOJI, CacheFlag.STICKER)
             .addEventListeners(
                 new DiscordLifecycleListener(),
-                new SlashCommandListenerAdapter(defaultCommandPrefix, injectables, typeConverter, messageOptionConverter, slashCommandCache)
+                new SlashCommandListenerAdapter(defaultCommandPrefix, guildCommandPrefix, injectables, typeConverter, messageOptionConverter, slashCommandCache)
             )
             .addEventListeners(builder.eventListeners.toArray())
             .build();
@@ -180,6 +183,7 @@ public final class TavernDiscordClient implements AutoCloseable {
         private final List<Class<? extends SlashCommandListener>> slashCommandListeners = new ArrayList<>();
         private final List<Object> eventListeners = new ArrayList<>();
         private String defaultCommandPrefix = DEFAULT_COMMAND_PREFIX;
+        private Function<GuildId, Optional<String>> guildCommandPrefix = __ -> Optional.empty();
         private Injectables injectables = null;
         private TypeConverterRegistry typeConverter = null;
 
@@ -193,6 +197,15 @@ public final class TavernDiscordClient implements AutoCloseable {
          */
         public Builder commandPrefix(String prefix) {
             this.defaultCommandPrefix = StringUtils.isNullOrBlank(prefix) ? DEFAULT_COMMAND_PREFIX : prefix.strip();
+            return this;
+        }
+
+        /**
+         * Looks up a guild's own message command prefix, empty to use the {@link #commandPrefix default}. Called for
+         * every guild message, so it should be fast
+         */
+        public Builder guildCommandPrefix(Function<GuildId, Optional<String>> guildCommandPrefix) {
+            this.guildCommandPrefix = Objects.requireNonNull(guildCommandPrefix);
             return this;
         }
 

@@ -19,6 +19,11 @@ import com.tavern.discord.listeners.music.QueueCommand
 import com.tavern.discord.listeners.music.ResumeCommand
 import com.tavern.discord.listeners.music.SongEmbedFactory
 import com.tavern.discord.listeners.music.StopCommand
+import com.tavern.discord.listeners.song.AddSongCommand
+import com.tavern.discord.listeners.song.ListSongsCommand
+import com.tavern.discord.listeners.song.PlaySongCommand
+import com.tavern.discord.listeners.song.RemoveSongCommand
+import com.tavern.discord.listeners.song.SongCommandListener
 import com.tavern.domain.model.audio.PlaybackModes
 import com.tavern.domain.model.audio.RepeatOption
 import com.tavern.domain.model.audio.ShuffleOption
@@ -209,6 +214,51 @@ class TavernSlashCommandCacheTest extends Specification {
 `\$help`: Show this message
 `\$poppop`: Pop pop!
 `\$pp`: Pop pop!"""
+    }
+
+    def "'#message' routes to /song #subCommand"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [SongCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        when:
+        def messageCommands = cache.getMessageCommands(message.split(" ")[0])
+
+        then:
+        messageCommands.size() == 1
+        messageCommands[0].commandId() == new CommandId("song", null, subCommand)
+        messageCommands[0].commandClass() == commandClass
+        messageCommands[0].format().match(message) == Optional.of(options)
+
+        where:
+        message                                || subCommand | commandClass      | options
+        "save intro https://youtu.be/abc"      || "add"      | AddSongCommand    | [alias: "intro", url: "https://youtu.be/abc"]
+        "unsave intro"                         || "remove"   | RemoveSongCommand | [alias: "intro"]
+        "songs"                                || "list"     | ListSongsCommand  | [:]
+        "ps intro"                             || "play"     | PlaySongCommand   | [alias: "intro"]
+    }
+
+    def "help lists the song commands under song"() {
+        given:
+        def cache = new TavernSlashCommandCache(
+            new TavernSlashCommandFactory(),
+            [SongCommandListener],
+            new MessageOptionConverter(TypeConverterRegistries.defaultRegistry())
+        )
+
+        expect:
+        cache.messageCommandHelp("\$") == """# Message Commands
+
+## song
+`\$ps {alias}`: Add a saved song to the end of the queue
+`\$save {alias} {url}`: Save a youtube song under an alias to play it later
+`\$songs`: List the saved songs of this server
+`\$unsave {alias}`: Delete a saved song
+## other
+`\$help`: Show this message"""
     }
 
     def "help alias is reserved"() {

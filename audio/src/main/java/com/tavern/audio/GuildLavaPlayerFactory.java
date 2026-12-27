@@ -4,6 +4,9 @@ import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
 import com.sedmelluq.discord.lavaplayer.player.DefaultAudioPlayerManager;
 import com.sedmelluq.discord.lavaplayer.source.AudioSourceManagers;
 import com.tavern.domain.model.audio.GuildAudioPlayer;
+import com.tavern.domain.model.audio.song.SavedSongAudioStore;
+import com.tavern.domain.model.audio.song.SavedSongRepository;
+import com.tavern.domain.model.audio.song.SongRecorder;
 import com.tavern.domain.model.discord.DiscordInterface;
 import com.tavern.domain.model.guild.GuildId;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
@@ -35,9 +38,12 @@ public final class GuildLavaPlayerFactory implements AutoCloseable {
         new WebEmbedded(),
     };
 
-    public GuildLavaPlayerFactory(DiscordInterface discordInterface) {
+    public GuildLavaPlayerFactory(DiscordInterface discordInterface, SavedSongRepository savedSongRepository, SavedSongAudioStore savedSongAudioStore) {
         this.discordInterface = discordInterface;
         this.audioPlayerManager = new DefaultAudioPlayerManager();
+
+        // Saved songs are registered first, so their identifiers never reach the other sources
+        audioPlayerManager.registerSourceManager(new SavedSongSourceManager(savedSongRepository, savedSongAudioStore));
 
         // Use the maintained youtube source instead of lavaplayer's deprecated built-in one
         audioPlayerManager.registerSourceManager(new YoutubeAudioSourceManager(true, true, true, YOUTUBE_CLIENTS));
@@ -49,6 +55,13 @@ public final class GuildLavaPlayerFactory implements AutoCloseable {
 
     public GuildAudioPlayer create(GuildId guildId) {
         return new GuildLavaPlayer(discordInterface, guildId, audioPlayerManager);
+    }
+
+    /**
+     * @return A recorder that records songs with the same output format the players use
+     */
+    public SongRecorder createRecorder() {
+        return new LavaplayerSongRecorder(audioPlayerManager);
     }
 
     @Override

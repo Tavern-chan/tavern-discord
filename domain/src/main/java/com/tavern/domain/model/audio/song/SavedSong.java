@@ -1,18 +1,53 @@
 package com.tavern.domain.model.audio.song;
 
-import java.nio.file.Path;
-import java.util.List;
+import com.tavern.domain.model.IdentifiedDomainObject;
+import com.tavern.domain.model.discord.UserId;
+import com.tavern.domain.model.guild.GuildId;
 
-public final class SavedSong implements Song {
-    private final SongMetadata metadata;
-    private final List<String> categories;
-    // TODO: EMM Change to mongo?
-    private final Path songPath;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
 
-    public SavedSong(SongMetadata metadata, List<String> categories, Path songPath) {
-        this.metadata = metadata;
-        this.categories = categories;
-        this.songPath = songPath;
+/**
+ * A song whose audio and metadata are stored by tavern, so it can be played without its original source.
+ * Saved songs are identified within a guild by their alias.
+ */
+public final class SavedSong extends IdentifiedDomainObject<SavedSongId> implements Song {
+    private final GuildId guildId;
+    private final String alias;
+    private final String title;
+    private final String artist;
+    private final Duration duration;
+    private final String sourceUrl;
+    private final String artworkUrl;
+    private final String audioId;
+    private final UserId addedBy;
+    private final Instant addedAt;
+
+    public SavedSong(
+        SavedSongId id,
+        GuildId guildId,
+        String alias,
+        String title,
+        String artist,
+        Duration duration,
+        String sourceUrl,
+        String artworkUrl,
+        String audioId,
+        UserId addedBy,
+        Instant addedAt
+    ) {
+        super(id);
+        this.guildId = Objects.requireNonNull(guildId, "guildId");
+        this.alias = Objects.requireNonNull(alias, "alias");
+        this.title = title;
+        this.artist = artist;
+        this.duration = Objects.requireNonNull(duration, "duration");
+        this.sourceUrl = sourceUrl;
+        this.artworkUrl = artworkUrl;
+        this.audioId = Objects.requireNonNull(audioId, "audioId");
+        this.addedBy = addedBy;
+        this.addedAt = addedAt;
     }
 
     @Override
@@ -20,15 +55,49 @@ public final class SavedSong implements Song {
         player.play(this);
     }
 
-    public SongMetadata getMetadata() {
-        return metadata;
+    public GuildId getGuildId() {
+        return guildId;
     }
 
-    public List<String> getCategories() {
-        return categories;
+    public String getAlias() {
+        return alias;
     }
 
-    public Path getSongPath() {
-        return songPath;
+    public String getTitle() {
+        return title;
+    }
+
+    public String getArtist() {
+        return artist;
+    }
+
+    public Duration getDuration() {
+        return duration;
+    }
+
+    /**
+     * @return The url the song was originally saved from
+     */
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public String getArtworkUrl() {
+        return artworkUrl;
+    }
+
+    /**
+     * @return The id of the stored audio in the {@link SavedSongAudioStore}
+     */
+    public String getAudioId() {
+        return audioId;
+    }
+
+    public UserId getAddedBy() {
+        return addedBy;
+    }
+
+    public Instant getAddedAt() {
+        return addedAt;
     }
 }

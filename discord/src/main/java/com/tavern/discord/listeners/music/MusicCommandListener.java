@@ -11,16 +11,13 @@ import com.tavern.domain.model.discord.UserId;
 import com.tavern.domain.model.discord.VoiceChannelId;
 import com.tavern.domain.model.guild.GuildId;
 import com.tavern.domain.model.guild.GuildService;
-import net.dv8tion.jda.api.entities.GuildVoiceState;
-import net.dv8tion.jda.api.entities.Member;
-import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.*;
 import net.dv8tion.jda.api.entities.channel.middleman.AudioChannel;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -40,6 +37,9 @@ public class MusicCommandListener implements SlashCommandListener {
 
     @Inject
     private GuildService guildService;
+
+    @Inject
+    private SavedSongService savedSongService;
 
     @Context
     private CommandContext context;
@@ -260,47 +260,28 @@ public class MusicCommandListener implements SlashCommandListener {
     }
 
     private void play(String query, boolean now) {
-        Optional<AudioChannel> channel = callerChannel();
-        if (channel.isEmpty()) {
-            context.replyEphemeral("Join a voice channel first");
-            return;
-        }
-
-        // Loading songs can take longer than discord's 3 second reply deadline
-        context.deferReply();
-        try {
-            GuildAudioPlayer player = guildService.getOrCreateAudioPlayer(guildId, new UserId(context.getUser().getId()));
-            player.join(new VoiceChannelId(channel.get().getId()));
-            announceInThisChannel(player);
-
-            List<SongMetadata> songs = now ? player.playNow(toSong(query)) : player.play(toSong(query));
-            String position = now ? "the start of the queue" : "the queue";
-            String message = 1 == songs.size()
-                ? "Added %s to %s".formatted(format(songs.getFirst()), position)
-                : "Added %d songs to %s".formatted(songs.size(), position);
-            context.reply(message);
-        } catch (SongLoadException | IllegalStateException ex) {
-            logger.debug("Failed to play '{}'", query, ex);
-            context.reply(ex.getMessage());
-        } catch (RuntimeException ex) {
-            logger.error("Failed to play '{}'", query, ex);
-            context.reply("Failed to play '%s'".formatted(query));
+        Optional<SavedSong> saved = findSavedSong(query);
+        if (saved.isPresent()) {
+            new MusicPlayback(context, guildService, guildId).play(saved.get(), saved.get().getAlias(), now);
+        } else {
+            new MusicPlayback(context, guildService, guildId).play(toSong(query), query, now);
         }
     }
 
     /**
-     * Post the cards of the following songs to this channel. Reuses the player's announcer, so the previous card still
-     * gets its buttons removed. Must run before the song is queued, since the first song starts right away.
+     * @return The guild's song saved under the query as alias, empty for urls, unknown aliases or a failed lookup
      */
-    private void announceInThisChannel(GuildAudioPlayer player) {
-        String channelId = context.getChannel().getId();
-        player.getSongStartListener()
-            .filter(NowPlayingAnnouncer.class::isInstance)
-            .map(NowPlayingAnnouncer.class::cast)
-            .ifPresentOrElse(
-                announcer -> announcer.setChannel(channelId),
-                () -> player.setSongStartListener(new NowPlayingAnnouncer(context.getJDA(), channelId))
-            );
+    private Optional<SavedSong> findSavedSong(String query) {
+        if (null == savedSongService || null == query || URL_PATTERN.matcher(query.trim()).matches()) {
+            return Optional.empty();
+        }
+        try {
+            return savedSongService.find(guildId, query);
+        } catch (RuntimeException ex) {
+            // Searching youtube is a better fallback than failing the command
+            logger.warn("Failed to look up saved song '{}' in guild {}", query, guildId, ex);
+            return Optional.empty();
+        }
     }
 
     private void refreshPlaybackCards(GuildAudioPlayer player) {
@@ -325,14 +306,7 @@ public class MusicCommandListener implements SlashCommandListener {
     }
 
     static String format(SongMetadata song) {
-        String length = song.isStream() ? "live" : formatDuration(song.getDuration());
-        return "**%s** by %s (%s)".formatted(song.getTitle(), song.getArtist(), length);
-    }
-
-    private static String formatDuration(Duration duration) {
-        return duration.toHoursPart() > 0
-            ? "%d:%02d:%02d".formatted(duration.toHours(), duration.toMinutesPart(), duration.toSecondsPart())
-            : "%d:%02d".formatted(duration.toMinutes(), duration.toSecondsPart());
+        return MusicPlayback.format(song);
     }
 
     private static void addChoices(SubcommandData subCommand, String option, String... choices) {

@@ -47,7 +47,7 @@ public class LavaplayerSongReader implements SongReader {
 
     @Override
     public void play(SavedSong song) {
-        throw new UnsupportedOperationException("Saved songs aren't supported yet.");
+        load(SavedSongSourceManager.identifier(song.getId()), false);
     }
 
     @Override

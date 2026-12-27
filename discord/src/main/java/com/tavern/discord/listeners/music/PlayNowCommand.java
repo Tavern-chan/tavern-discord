@@ -14,7 +14,7 @@ public class PlayNowCommand {
 
     @SlashCommandCreator
     public PlayNowCommand(
-        @SlashCommandOption(name = "song", required = true, description = "A song/playlist url or a youtube search") String song
+        @SlashCommandOption(name = "song", required = true, description = "A song/playlist url, a saved song alias or a youtube search") String song
     ) {
         this.song = song;
     }

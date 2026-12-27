@@ -19,15 +19,23 @@ import com.tavern.discord.layer.*;
 import com.tavern.discord.listeners.dice.RollSlashCommandListener;
 import com.tavern.discord.listeners.dice.roll.DiceFactory;
 import com.tavern.discord.listeners.drink.*;
+import com.tavern.discord.listeners.config.ConfigCommandListener;
 import com.tavern.discord.listeners.drink.quest.CampaignConfigListener;
 import com.tavern.discord.listeners.music.EmptyVoiceChannelListener;
 import com.tavern.discord.listeners.music.MusicCommandListener;
+import com.tavern.discord.listeners.song.SongCommandListener;
 import com.tavern.domain.model.*;
+import com.tavern.domain.model.audio.song.SavedSongAudioStore;
+import com.tavern.domain.model.audio.song.SavedSongRepository;
+import com.tavern.domain.model.audio.song.SavedSongService;
 import com.tavern.domain.model.guild.GuildService;
 import com.tavern.domain.model.guild.GuildServiceCache;
 import com.tavern.domain.model.guild.config.GuildConfigRepository;
 import com.tavern.domain.model.repository.GetOptions;
-import com.tavern.repository.mem.GuildConfigMemRepository;
+import com.tavern.repository.mongo.GridFsSavedSongAudioStore;
+import com.tavern.repository.mongo.GuildConfigMongoRepository;
+import com.tavern.repository.mongo.SavedSongMongoRepository;
+import com.tavern.repository.mongo.codec.TavernCodecRegistry;
 import com.tavern.utilities.StringUtils;
 import joptsimple.*;
 import org.bson.Document;
@@ -41,9 +49,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.LinkedList;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class App {
 	private static final XLogger logger = XLoggerFactory.getXLogger(App.class);
+	// Songs recorded at the same time, and how many more may wait for a free recorder
+	private static final int SAVED_SONG_RECORDERS = 2;
+	private static final int SAVED_SONG_RECORDING_QUEUE = 8;
 
 	public static void main(String[] pArgs) {
 		OptionParser parser = new OptionParser();
@@ -106,13 +121,27 @@ public class App {
 		// MongoClient is AutoCloseable, so the context closes it on shutdown
 		applicationContext.registerBean(MongoClient.class, () -> mongoClient);
 		applicationContext.registerBean(MongoDatabase.class, () -> mongoDatabase);
-		GuildConfigRepository guildConfigRepository = new GuildConfigMemRepository();
+		GuildConfigRepository guildConfigRepository = new GuildConfigMongoRepository(mongoDatabase);
         applicationContext.registerBean(GuildConfigRepository.class, () -> guildConfigRepository);
 
-		GuildLavaPlayerFactory lavaPlayerFactory = new GuildLavaPlayerFactory(discordInterface);
+		SavedSongRepository savedSongRepository = new SavedSongMongoRepository(mongoDatabase);
+		SavedSongAudioStore savedSongAudioStore = new GridFsSavedSongAudioStore(mongoDatabase);
+		applicationContext.registerBean(SavedSongRepository.class, () -> savedSongRepository);
+		applicationContext.registerBean(SavedSongAudioStore.class, () -> savedSongAudioStore);
+
+		GuildLavaPlayerFactory lavaPlayerFactory = new GuildLavaPlayerFactory(discordInterface, savedSongRepository, savedSongAudioStore);
+		// AutoCloseable, so the context shuts the player manager down
+		applicationContext.registerBean(GuildLavaPlayerFactory.class, () -> lavaPlayerFactory);
+
+		ExecutorService savedSongExecutor = createSavedSongExecutor();
+		SavedSongService savedSongService = new SavedSongService(savedSongRepository, savedSongAudioStore, lavaPlayerFactory.createRecorder(), savedSongExecutor);
+		applicationContext.registerBean(SavedSongService.class, () -> savedSongService);
+		// Interrupt running recordings on shutdown instead of waiting for them, like ExecutorService.close() would
+		applicationContext.registerBean("savedSongExecutor", ExecutorService.class, () -> savedSongExecutor,
+			definition -> definition.setDestroyMethodName("shutdownNow"));
+
 		GuildService guildService = new GuildService(discordInterface, guildConfigRepository, new GuildServiceCache<>((guildId, _1) -> lavaPlayerFactory.create(guildId)));
 		applicationContext.registerBean(GuildService.class, () -> guildService);
-		applicationContext.registerBean(GuildConfigRepository.class, () -> guildConfigRepository);
 
         DrinkPointCache cache = new DrinkPointCache();
         applicationContext.registerBean(DrinkPointCache.class, () -> cache);
@@ -125,6 +154,7 @@ public class App {
 		logger.info("Initializing Discord API");
 		TavernDiscordClient discord = TavernDiscordClient.builder(discordInterface, readDiscordToken(config.getDiscord()))
 			.commandPrefix(config.getDiscord().getCommandPrefix())
+			.guildCommandPrefix(guildService::getCommandPrefix)
 			.injectables(new Injectables() {
 				@Override
 				public <T> T get(Class<T> type) {
@@ -137,7 +167,9 @@ public class App {
 				PopPopCommandListener.class,
 				DrinkPointCommandListener.class,
 				CampaignConfigListener.class,
-				MusicCommandListener.class
+				MusicCommandListener.class,
+				SongCommandListener.class,
+				ConfigCommandListener.class
 			))
 			// Stops the music and leaves the voice channel once all users left it
 			.eventListener(new EmptyVoiceChannelListener(guildService))
@@ -161,6 +193,19 @@ public class App {
 		process.started();
     }
 
+	private static ExecutorService createSavedSongExecutor() {
+		ThreadPoolExecutor executor = new ThreadPoolExecutor(
+			SAVED_SONG_RECORDERS,
+			SAVED_SONG_RECORDERS,
+			1,
+			TimeUnit.MINUTES,
+			new ArrayBlockingQueue<>(SAVED_SONG_RECORDING_QUEUE),
+			Thread.ofPlatform().name("saved-song-recorder-", 0).daemon(true).factory()
+		);
+		executor.allowCoreThreadTimeOut(true);
+		return executor;
+	}
+
 	private static MongoClient createMongoClient(TavernMongoConfig mongoConfig) {
 		if (mongoConfig == null || mongoConfig.getConnectionString() == null || mongoConfig.getConnectionString().isBlank()) {
 			throw new IllegalStateException("Missing required configuration 'mongo.connectionString'");
@@ -172,7 +217,8 @@ public class App {
 		MongoClientSettings.Builder settings = MongoClientSettings.builder()
 			.applyConnectionString(new ConnectionString(mongoConfig.getConnectionString()))
 			.applicationName("tavern")
-			.applyToClusterSettings(cluster -> cluster.addClusterListener(new MongoLifecycleListener()));
+			.applyToClusterSettings(cluster -> cluster.addClusterListener(new MongoLifecycleListener()))
+			.codecRegistry(TavernCodecRegistry.create());
 		if (!StringUtils.isNullOrBlank(mongoConfig.getUsername())) {
 			// Keep the password out of the connection string; it is read from a separate file (e.g. a compose secret)
 			settings.credential(MongoCredential.createCredential(
