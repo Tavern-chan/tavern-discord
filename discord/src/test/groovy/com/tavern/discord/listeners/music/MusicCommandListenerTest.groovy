@@ -276,16 +276,8 @@ class MusicCommandListenerTest extends Specification {
     }
 
     private GuildAudioPlayer joinWithPlayer() {
-        AudioChannelUnion voice = Stub()
-        voice.getId() >> "voice"
-        GuildVoiceState state = Stub()
-        state.getChannel() >> voice
-        Member member = Stub()
-        member.getVoiceState() >> state
-        context.getMember() >> member
-        User user = Stub()
-        user.getId() >> "user"
-        context.getUser() >> user
+        // setup() already stubs context.getMember() and getUser(), and the first matching stub wins
+        inVoice(context.getMember(), "voice")
         MessageChannel channel = Stub()
         channel.getId() >> "text"
         context.getChannel() >> channel
