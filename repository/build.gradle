@@ -11,4 +11,6 @@ dependencies {
     implementation libs.bundles.core
     implementation libs.bundles.jackson
     implementation libs.mongodb.driver.sync
+
+    testImplementation libs.bundles.spock
 }

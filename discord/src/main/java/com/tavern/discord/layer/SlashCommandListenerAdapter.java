@@ -43,21 +43,28 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
     private static final XLogger logger = XLoggerFactory.getXLogger(SlashCommandListenerAdapter.class);
     private static final String GUILD_ONLY = "Tavern only accepts commands from a guild";
 
-    private final String prefix;
+    private final String defaultPrefix;
+    private final Function<GuildId, Optional<String>> guildPrefix;
     private final Injectables injectables;
     private final TypeConverterRegistry optionTypeConverter;
     private final MessageOptionConverter messageOptionConverter;
     private final TavernSlashCommandCache commandCache;
     private final TypeConverterRegistry returnTypeConverter;
 
+    /**
+     * @param defaultPrefix Message command prefix of guilds without their own
+     * @param guildPrefix Looks up a guild's own message command prefix. Called for every guild message, so it should be fast
+     */
     public SlashCommandListenerAdapter(
-        String prefix,
+        String defaultPrefix,
+        Function<GuildId, Optional<String>> guildPrefix,
         Injectables injectables,
         TypeConverterRegistry optionTypeConverter,
         MessageOptionConverter messageOptionConverter,
         TavernSlashCommandCache commandCache
     ) {
-        this.prefix = prefix;
+        this.defaultPrefix = defaultPrefix;
+        this.guildPrefix = guildPrefix;
         this.injectables = injectables;
         this.optionTypeConverter = optionTypeConverter;
         this.messageOptionConverter = messageOptionConverter;
@@ -157,6 +164,7 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         }
 
         String content = event.getMessage().getContentRaw();
+        String prefix = prefix(event);
         if (!content.startsWith(prefix)) {
             return;
         }
@@ -219,11 +227,23 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         }
 
         if (null != conversionError) {
-            commandContext.reply(conversionError.getMessage() + "\n" + usage(messageCommands));
+            commandContext.reply(conversionError.getMessage() + "\n" + usage(prefix, messageCommands));
             return;
         }
         logger.trace("Message command '{}' doesn't match any format", body);
-        commandContext.reply(usage(messageCommands));
+        commandContext.reply(usage(prefix, messageCommands));
+    }
+
+    private String prefix(MessageReceivedEvent event) {
+        if (!event.isFromGuild()) {
+            return defaultPrefix;
+        }
+        try {
+            return guildPrefix.apply(new GuildId(event.getGuild().getId())).orElse(defaultPrefix);
+        } catch (RuntimeException ex) {
+            logger.warn("Failed to look up the command prefix of guild {}, using the default", event.getGuild().getId(), ex);
+            return defaultPrefix;
+        }
     }
 
     private Map<String, Object> convertMessageOptions(MessageCommandAlias messageCommand, Map<String, String> values) {
@@ -238,7 +258,7 @@ class SlashCommandListenerAdapter extends ListenerAdapter {
         return options;
     }
 
-    private String usage(List<MessageCommandAlias> messageCommands) {
+    private static String usage(String prefix, List<MessageCommandAlias> messageCommands) {
         return messageCommands.stream()
             .map(messageCommand -> "`" + prefix + messageCommand.format().getFormat() + "`")
             .collect(Collectors.joining("\n", "Usage:\n", ""));
