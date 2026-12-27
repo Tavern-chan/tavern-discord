@@ -38,6 +38,9 @@ public class MusicCommandListener implements SlashCommandListener {
     @Inject
     private GuildService guildService;
 
+    @Inject
+    private SavedSongService savedSongService;
+
     @Context
     private CommandContext context;
 
@@ -257,7 +260,28 @@ public class MusicCommandListener implements SlashCommandListener {
     }
 
     private void play(String query, boolean now) {
-        new MusicPlayback(context, guildService, guildId).play(toSong(query), query, now);
+        Optional<SavedSong> saved = findSavedSong(query);
+        if (saved.isPresent()) {
+            new MusicPlayback(context, guildService, guildId).play(saved.get(), saved.get().getAlias(), now);
+        } else {
+            new MusicPlayback(context, guildService, guildId).play(toSong(query), query, now);
+        }
+    }
+
+    /**
+     * @return The guild's song saved under the query as alias, empty for urls, unknown aliases or a failed lookup
+     */
+    private Optional<SavedSong> findSavedSong(String query) {
+        if (null == savedSongService || null == query || URL_PATTERN.matcher(query.trim()).matches()) {
+            return Optional.empty();
+        }
+        try {
+            return savedSongService.find(guildId, query);
+        } catch (RuntimeException ex) {
+            // Searching youtube is a better fallback than failing the command
+            logger.warn("Failed to look up saved song '{}' in guild {}", query, guildId, ex);
+            return Optional.empty();
+        }
     }
 
     private void refreshPlaybackCards(GuildAudioPlayer player) {
