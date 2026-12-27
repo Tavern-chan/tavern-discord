@@ -20,6 +20,7 @@ import com.tavern.discord.listeners.dice.RollSlashCommandListener;
 import com.tavern.discord.listeners.dice.roll.DiceFactory;
 import com.tavern.discord.listeners.drink.*;
 import com.tavern.discord.listeners.drink.quest.CampaignConfigListener;
+import com.tavern.discord.listeners.music.EmptyVoiceChannelListener;
 import com.tavern.discord.listeners.music.MusicCommandListener;
 import com.tavern.domain.model.*;
 import com.tavern.domain.model.guild.GuildService;
@@ -138,6 +139,8 @@ public class App {
 				CampaignConfigListener.class,
 				MusicCommandListener.class
 			))
+			// Stops the music and leaves the voice channel once all users left it
+			.eventListener(new EmptyVoiceChannelListener(guildService))
 			.build();
 		process.closeOnShutdown("discord", discord);
 		discord.initializeGuilds(

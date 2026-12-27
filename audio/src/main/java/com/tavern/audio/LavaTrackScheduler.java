@@ -132,6 +132,15 @@ public class LavaTrackScheduler extends AudioEventAdapter {
         }
     }
 
+    /**
+     * Turns repeat and continuous shuffle off and clears the queue. The modes are reset first, so a track ending
+     * concurrently isn't re-queued by a repeating playlist after the queue was cleared.
+     */
+    public void reset() {
+        updatePlaybackModes(modes -> withShuffle(withRepeat(modes, RepeatOption.OFF), ShuffleOption.OFF));
+        clear();
+    }
+
     public void shuffle(ShuffleOption option) {
         Objects.requireNonNull(option);
         switch (option) {

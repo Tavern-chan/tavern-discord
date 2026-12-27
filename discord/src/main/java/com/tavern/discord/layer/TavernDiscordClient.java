@@ -117,6 +117,7 @@ public final class TavernDiscordClient implements AutoCloseable {
                 new DiscordLifecycleListener(),
                 new SlashCommandListenerAdapter(defaultCommandPrefix, injectables, typeConverter, messageOptionConverter, slashCommandCache)
             )
+            .addEventListeners(builder.eventListeners.toArray())
             .build();
         this.discordInterface.jda(jda);
 
@@ -177,6 +178,7 @@ public final class TavernDiscordClient implements AutoCloseable {
         private final DiscordInterfaceImpl discordInterface;
         private final String token;
         private final List<Class<? extends SlashCommandListener>> slashCommandListeners = new ArrayList<>();
+        private final List<Object> eventListeners = new ArrayList<>();
         private String defaultCommandPrefix = DEFAULT_COMMAND_PREFIX;
         private Injectables injectables = null;
         private TypeConverterRegistry typeConverter = null;
@@ -201,6 +203,14 @@ public final class TavernDiscordClient implements AutoCloseable {
 
         public Builder listeners(List<Class<? extends SlashCommandListener>> listeners) {
             slashCommandListeners.addAll(listeners);
+            return this;
+        }
+
+        /**
+         * Additional JDA event listeners ({@link ListenerAdapter}s), e.g. for voice state updates
+         */
+        public Builder eventListener(Object listener) {
+            eventListeners.add(Objects.requireNonNull(listener, "listener"));
             return this;
         }
 
