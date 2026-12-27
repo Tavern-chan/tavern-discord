@@ -27,6 +27,7 @@ import net.dv8tion.jda.api.utils.cache.CacheFlag;
 import org.slf4j.ext.XLogger;
 import org.slf4j.ext.XLoggerFactory;
 
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.function.Predicate;
@@ -35,6 +36,8 @@ import static net.dv8tion.jda.api.requests.GatewayIntent.*;
 
 public final class TavernDiscordClient implements AutoCloseable {
     private static final XLogger logger = XLoggerFactory.getXLogger(TavernDiscordClient.class);
+
+    private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(10);
 
     private final JDA jda;
     private final DiscordInterfaceImpl discordInterface;
@@ -92,6 +95,8 @@ public final class TavernDiscordClient implements AutoCloseable {
         MessageOptionConverter messageOptionConverter = new MessageOptionConverter(typeConverter);
         this.slashCommandCache = new TavernSlashCommandCache(new TavernSlashCommandFactory(), builder.slashCommandListeners, messageOptionConverter);
 
+        DiscordLifecycleListener.lifecycle.info("connecting");
+
         jda = JDABuilder
             .create(builder.token, Arrays.asList(
                 SCHEDULED_EVENTS,
@@ -108,7 +113,11 @@ public final class TavernDiscordClient implements AutoCloseable {
                  new JDaveSessionFactory()
             ))
             .disableCache(CacheFlag.EMOJI, CacheFlag.STICKER)
-            .addEventListeners(new SlashCommandListenerAdapter(defaultCommandPrefix, injectables, typeConverter, messageOptionConverter, slashCommandCache))
+            .addEventListeners(
+                new DiscordLifecycleListener(),
+                new SlashCommandListenerAdapter(defaultCommandPrefix, injectables, typeConverter, messageOptionConverter, slashCommandCache)
+            )
+            .addEventListeners(builder.eventListeners.toArray())
             .build();
         this.discordInterface.jda(jda);
 
@@ -135,6 +144,7 @@ public final class TavernDiscordClient implements AutoCloseable {
             return true;
         } else {
             logger.error("Failed to connect to Discord API. Status: {}", status);
+            DiscordLifecycleListener.lifecycle.error("connect_failed", "status", status);
             return false;
         }
     }
@@ -145,7 +155,17 @@ public final class TavernDiscordClient implements AutoCloseable {
 
     @Override
     public void close() {
+        DiscordLifecycleListener.lifecycle.info("disconnecting", "status", jda.getStatus());
         jda.shutdown();
+        try {
+            if (!jda.awaitShutdown(SHUTDOWN_TIMEOUT)) {
+                DiscordLifecycleListener.lifecycle.warn("shutdown_timeout", "timeoutMs", SHUTDOWN_TIMEOUT.toMillis());
+                jda.shutdownNow();
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            jda.shutdownNow();
+        }
     }
 
     public static Builder builder(DiscordInterfaceImpl discordInterface, String token) {
@@ -158,6 +178,7 @@ public final class TavernDiscordClient implements AutoCloseable {
         private final DiscordInterfaceImpl discordInterface;
         private final String token;
         private final List<Class<? extends SlashCommandListener>> slashCommandListeners = new ArrayList<>();
+        private final List<Object> eventListeners = new ArrayList<>();
         private String defaultCommandPrefix = DEFAULT_COMMAND_PREFIX;
         private Injectables injectables = null;
         private TypeConverterRegistry typeConverter = null;
@@ -182,6 +203,14 @@ public final class TavernDiscordClient implements AutoCloseable {
 
         public Builder listeners(List<Class<? extends SlashCommandListener>> listeners) {
             slashCommandListeners.addAll(listeners);
+            return this;
+        }
+
+        /**
+         * Additional JDA event listeners ({@link ListenerAdapter}s), e.g. for voice state updates
+         */
+        public Builder eventListener(Object listener) {
+            eventListeners.add(Objects.requireNonNull(listener, "listener"));
             return this;
         }
 

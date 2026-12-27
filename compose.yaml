@@ -11,6 +11,15 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
+    # The bot rewrites /app/logs/lifecycle.json on every lifecycle event and every 15s (LifecycleStatusFile).
+    # Healthy while that file is fresh (not older than a minute, so the process isn't gone or hung) and reports
+    # "healthy":true (process running, Discord and MongoDB connected)
+    healthcheck:
+      test: ["CMD-SHELL", "find /app/logs/lifecycle.json -mmin -1 | grep -q . && grep -q '\"healthy\":true' /app/logs/lifecycle.json"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     develop:
       watch:
         - action: rebuild

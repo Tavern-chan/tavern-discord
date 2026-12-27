@@ -51,7 +51,7 @@ public class GuildLavaPlayer implements GuildAudioPlayer {
 
     @Override
     public void stop() {
-        clear();
+        scheduler.reset();
         audioPlayer.stopTrack();
         audioPlayer.setPaused(false);
         leave();

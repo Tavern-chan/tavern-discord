@@ -180,13 +180,15 @@ class TavernSlashCommandCacheTest extends Specification {
 
         then:
         cache.getAllMessageCommands()*.format()*.getFormat() == [
-            "clear", "nowplaying", "np", "p {song}", "pause", "play {song}", "pn {song}", "poppop", "pp", "queue", "repeat {mode}",
+            "clear", "join", "leave", "nowplaying", "np", "p {song}", "pause", "play {song}", "pn {song}", "poppop", "pp", "queue", "repeat {mode}",
             "resume", "roll {expression}", "shuffle", "shuffle {mode}", "skip", "skip {count}", "stop"
         ]
         help == """# Message Commands
 
 ## music
 `\$clear`: Clear the queue
+`\$join`: Join your voice channel, or move to it from another one
+`\$leave`: Stop playing, clear the queue and leave the voice channel
 `\$nowplaying`: Get the current song
 `\$np`: Get the current song
 `\$p {song}`: Add a song to the end of the queue

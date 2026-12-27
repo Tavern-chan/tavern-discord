@@ -1,8 +1,16 @@
-<Configuration xmlns="http://logging.apache.org/log4j/2.0/config" status="WARN" monitorInterval="15">
+<Configuration xmlns="http://logging.apache.org/log4j/2.0/config" status="WARN" monitorInterval="15" shutdownHook="disable">
+    <!-- shutdownHook is disabled: com.tavern.app.lifecycle.ProcessLifecycle shuts log4j down after logging the shutdown events -->
     <Appenders>
         <File name="File" fileName="logs/tavern.log">
             <PatternLayout>
                 <Pattern>%d{yyyy/MM/dd HH:mm:ss} [Thread: %t] %level %logger %marker %message%n</Pattern>
+            </PatternLayout>
+        </File>
+        <!-- Process lifecycle / health events only (LIFECYCLE marker), e.g. "event=discord.disconnected closeCode=1006" -->
+        <File name="Lifecycle" fileName="logs/lifecycle.log">
+            <MarkerFilter marker="LIFECYCLE" onMatch="ACCEPT" onMismatch="DENY"/>
+            <PatternLayout>
+                <Pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %level %marker %message%n%throwable</Pattern>
             </PatternLayout>
         </File>
         <Console name="Console" target="SYSTEM_OUT">
@@ -18,7 +26,11 @@
         <Root level="trace">
             <AppenderRef ref="Console"/>
             <AppenderRef ref="File"/>
+            <AppenderRef ref="Lifecycle"/>
         </Root>
+
+        <!-- com.tavern.utilities.log.LifecycleLogger -->
+        <Logger name="tavern.lifecycle" level="info"/>
 
         <Logger name="org.apache.http" level="warn" additivity="false">
             <AppenderRef ref="Console"/>

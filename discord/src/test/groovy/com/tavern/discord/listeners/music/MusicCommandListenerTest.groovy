@@ -6,11 +6,18 @@ import com.tavern.domain.model.audio.PlaybackModes
 import com.tavern.domain.model.audio.RepeatOption
 import com.tavern.domain.model.audio.ShuffleOption
 import com.tavern.domain.model.discord.UserId
+import com.tavern.domain.model.discord.VoiceChannelId
 import com.tavern.domain.model.guild.GuildId
 import com.tavern.domain.model.guild.GuildService
 import com.tavern.domain.model.guild.GuildServiceCache
 import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.entities.Guild
+import net.dv8tion.jda.api.entities.GuildVoiceState
+import net.dv8tion.jda.api.entities.Member
 import net.dv8tion.jda.api.entities.Message
+import net.dv8tion.jda.api.entities.SelfMember
+import net.dv8tion.jda.api.entities.User
+import net.dv8tion.jda.api.entities.channel.unions.AudioChannelUnion
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel
 import net.dv8tion.jda.api.requests.restaction.MessageEditAction
 import spock.lang.Specification
@@ -32,6 +39,15 @@ class MusicCommandListenerTest extends Specification {
         setField("context", context)
         setField("guildId", GUILD_ID)
         context.getSourceMessage() >> { sourceMessage }
+        Member member = Mock()
+        User user = Mock()
+        Guild guild = Mock()
+        SelfMember self = Mock()
+        user.getId() >> "user"
+        guild.getSelfMember() >> self
+        context.getMember() >> member
+        context.getUser() >> user
+        context.getGuild() >> guild
     }
 
     def "repeat commands retain their existing response while applying the selected mode"() {
@@ -128,9 +144,69 @@ class MusicCommandListenerTest extends Specification {
         }) >> editAction
     }
 
+    def "join #scenario"() {
+        given:
+        GuildAudioPlayer player = Mock()
+        usePlayer(player)
+        inVoice(context.getMember(), "user-voice")
+        inVoice(context.getGuild().getSelfMember(), selfChannel)
+
+        when:
+        listener.handle(new JoinCommand())
+
+        then:
+        joins * player.join(new VoiceChannelId("user-voice"))
+        1 * context.reply(response)
+
+        where:
+        scenario                              | selfChannel  | joins | response
+        "connects when not in a voice channel" | null         | 1     | "Joined <#user-voice>"
+        "moves from another voice channel"     | "other"      | 1     | "Moved to <#user-voice>"
+    }
+
+    def "join does nothing when already in the caller's voice channel"() {
+        given:
+        GuildAudioPlayer player = Mock()
+        usePlayer(player)
+        inVoice(context.getMember(), "user-voice")
+        inVoice(context.getGuild().getSelfMember(), "user-voice")
+
+        when:
+        listener.handle(new JoinCommand())
+
+        then:
+        0 * player.join(_)
+        1 * context.replyEphemeral("Already in <#user-voice>")
+    }
+
+    def "join asks the caller to join a voice channel first"() {
+        given:
+        GuildAudioPlayer player = Mock()
+        usePlayer(player)
+        inVoice(context.getMember(), null)
+
+        when:
+        listener.handle(new JoinCommand())
+
+        then:
+        0 * player.join(_)
+        1 * context.replyEphemeral("Join a voice channel first")
+    }
+
     def "missing players keep the existing mode command response"() {
         expect:
         listener.repeatToggle() == "Nothing is playing"
+    }
+
+    private void inVoice(Member member, String channelId) {
+        GuildVoiceState state = Mock()
+        member.getVoiceState() >> state
+        if (null != channelId) {
+            AudioChannelUnion channel = Mock()
+            channel.getId() >> channelId
+            channel.getAsMention() >> "<#$channelId>"
+            state.getChannel() >> channel
+        }
     }
 
     private void usePlayer(GuildAudioPlayer player) {

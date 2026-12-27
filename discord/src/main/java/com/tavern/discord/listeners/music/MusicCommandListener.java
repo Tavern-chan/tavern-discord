@@ -52,6 +52,7 @@ public class MusicCommandListener implements SlashCommandListener {
         return factory.builder(COMMAND, "Play music in a voice channel")
             .addSubCommand(PlayCommand.class)
             .addSubCommand(PlayNowCommand.class)
+            .addSubCommand(JoinCommand.class)
             .addSubCommand(PauseCommand.class)
             .addSubCommand(ResumeCommand.class)
             .addSubCommand(SkipCommand.class)
@@ -75,6 +76,37 @@ public class MusicCommandListener implements SlashCommandListener {
     @SlashCommandHandler
     public void handle(PlayNowCommand command) {
         play(command.getSong(), true);
+    }
+
+    @SlashCommandHandler
+    public void handle(JoinCommand command) {
+        Optional<AudioChannel> channel = callerChannel();
+        if (channel.isEmpty()) {
+            context.replyEphemeral("Join a voice channel first");
+            return;
+        }
+
+        Optional<AudioChannel> current = Optional.ofNullable(context.getGuild())
+            .map(guild -> guild.getSelfMember().getVoiceState())
+            .map(GuildVoiceState::getChannel);
+        String target = channel.get().getAsMention();
+        if (current.filter(c -> c.getId().equals(channel.get().getId())).isPresent()) {
+            context.replyEphemeral("Already in " + target);
+            return;
+        }
+
+        try {
+            // Opening a connection while connected elsewhere moves the bot to the new channel
+            GuildAudioPlayer player = guildService.getOrCreateAudioPlayer(guildId, new UserId(context.getUser().getId()));
+            player.join(new VoiceChannelId(channel.get().getId()));
+            context.reply((current.isPresent() ? "Moved to " : "Joined ") + target);
+        } catch (IllegalStateException ex) {
+            logger.debug("Failed to join voice channel {}", channel.get().getId(), ex);
+            context.reply(ex.getMessage());
+        } catch (RuntimeException ex) {
+            logger.error("Failed to join voice channel {}", channel.get().getId(), ex);
+            context.reply("Failed to join " + target);
+        }
     }
 
     @SlashCommandHandler(command = COMMAND, subCommand = "pause")
@@ -167,6 +199,7 @@ public class MusicCommandListener implements SlashCommandListener {
     public String stop() {
         return withPlayer(player -> {
             player.stop();
+            refreshPlaybackCards(player);
             return "Stopped";
         });
     }
@@ -220,10 +253,14 @@ public class MusicCommandListener implements SlashCommandListener {
         });
     }
 
-    private void play(String query, boolean now) {
-        Optional<AudioChannel> channel = Optional.ofNullable(context.getMember())
+    private Optional<AudioChannel> callerChannel() {
+        return Optional.ofNullable(context.getMember())
             .map(Member::getVoiceState)
             .map(GuildVoiceState::getChannel);
+    }
+
+    private void play(String query, boolean now) {
+        Optional<AudioChannel> channel = callerChannel();
         if (channel.isEmpty()) {
             context.replyEphemeral("Join a voice channel first");
             return;

@@ -76,6 +76,29 @@ class LavaTrackSchedulerTest extends Specification {
         scheduler.getPlaybackModes().revision() == 5
     }
 
+    def "reset clears the queue and turns repeat and continuous shuffle off"() {
+        given:
+        player.getPlayingTrack() >> track("current")
+        scheduler.queue([track("a"), track("b")])
+        scheduler.repeat(RepeatOption.PLAYLIST)
+        scheduler.shuffle(ShuffleOption.CONTINUOUS)
+
+        when:
+        scheduler.reset()
+
+        then:
+        scheduler.getQueue().isEmpty()
+        scheduler.getPlaybackModes() == new PlaybackModes(RepeatOption.OFF, ShuffleOption.OFF, 4)
+    }
+
+    def "reset keeps the revision when the modes are already the defaults"() {
+        when:
+        scheduler.reset()
+
+        then:
+        scheduler.getPlaybackModes() == new PlaybackModes(RepeatOption.OFF, ShuffleOption.OFF, 0)
+    }
+
     def "pause and resume events update the snapshot from the player's state"() {
         given:
         boolean paused = true

@@ -6,7 +6,8 @@ import com.tavern.discord.layer.command.slash.annotations.*;
     name = "stop",
     description = "Stop playing, clear the queue and leave the voice channel",
     aliases = {
-        @MessageCommand(alias = "stop", format = "stop")
+        @MessageCommand(alias = "stop", format = "stop"),
+        @MessageCommand(alias = "leave", format = "leave")
     }
 )
 public class StopCommand {
